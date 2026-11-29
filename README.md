@@ -201,6 +201,19 @@ connected, the accepted external schedule is fixed in both plans. LAHEMS2
 compares contiguous complete quarters starting with the next full quarter, up
 to 24 hours, and stops at the first missing input.
 
+The ENTSO-e integration's **Average electricity price** entity can supply native
+quarter-hour prices. Select it for the applicable forecast and configure the
+other tariff independently. Forecast.Solar is available through **Configure →
+Solar**. Select one sensor per Forecast.Solar installation. LAHEMS2 reads Home
+Assistant's cached forecast, distributes each hourly Wh estimate evenly over
+its four quarters, and counts each installation once. Uncovered hours remain
+unknown.
+
+AIO Energy Management's cheapest-hours entities can inform scheduling rules.
+Their on/off windows do not carry prices or expected demand. Day Ahead Optimizer
+forecast data can be exposed through the generic interval format when the
+source has been verified as household demand before EV and battery dispatch.
+
 The sidebar shows the idle-battery baseline and estimated cost of the proposal.
 Select a quarter to see its net grid power, battery targets and projected
 state of charge. The proposal respects battery power limits, reserve and
@@ -211,6 +224,22 @@ surplus. Batteries are planned in configured order with discrete energy
 levels. The battery-only comparison keeps the demand forecast fixed, including heating.
 LAHEMS2 only reads the Home Assistant entities and excludes proposed intervals
 from Recorder attributes.
+
+The **Energy strategy** section compares the following plans using the same
+forecasts and accepted EV schedule. Selecting a strategy previews its estimated
+net cost, grid exchange and quarter-hour power flows in Shadow Mode.
+
+| Strategy | What changes in the simulation |
+| --- | --- |
+| No intervention | Keeps the demand forecast and external EV schedule, with LAHEMS2-controlled batteries idle. |
+| Zero grid exchange | Prioritises less total grid import plus export, then lower net cost. Remaining exchange is shown per quarter. |
+| Price trading | Prioritises lower forecast net cost. When enabled, it can also propose earlier space heating within the comfort band. |
+
+Grid cost and revenue use the configured energy tariffs. EV charging cost and
+discharge value are the difference to the grid bill with the accepted EV power
+removed from each selected quarter. This includes effects on self-consumption.
+Those figures are already included in the strategy total. The comparison does
+not model equipment wear or fixed fees.
 
 ### Include the heat pump and pellet stove in Shadow Mode
 
@@ -235,6 +264,38 @@ only if the heat-pump forecast covers the load the pellet stove can actually
 serve. The proposal uses the reported stock estimate in its calculation and stops
 allocating pellets when it cannot cover another interval. Heater load outside
 the selected forecast stays in the household demand.
+
+### Predict room temperature and compare space-heating costs
+
+Under **Configure → Shadow planning**, enable **Compare space-heating schedules
+using Recorder history** and review the allowed deviation from the thermostat
+setpoint. Bind the room and outdoor temperature sensors, thermostat, and a power
+meter that covers the space-heating heat pump. Keep domestic-hot-water equipment
+out of the space-heating power measurement and its forecast.
+
+LAHEMS2 fits a single room model from up to three days of Home Assistant Recorder
+data. It needs heating and passive-cooling periods and validates two-hour
+predictions against later history. It reads the existing history and keeps only
+the fitted model in memory. If a pellet stove is configured, its linked heat
+request must be available and off for the forecast. Calibration excludes
+quarters with a pellet request. Heat from a manual stove or other unmeasured
+sources may affect the model.
+
+Supply a dedicated space-heating power forecast included in household demand.
+The optional outdoor forecast uses the same quarter timestamps and a
+`temperature_c` field. Without it, LAHEMS2 holds the current outdoor temperature
+constant and labels that assumption. The room forecast covers up to six hours.
+Temperature and comfort at the end of each quarter are available in the
+dashboard. Price trading can move heat-pump demand up to two hours earlier,
+preserving the forecast electrical energy and checking comfort, grid limits,
+and the available heat-pump power estimated from the calibration period.
+
+The heating cost comparison prices the same estimated useful heat across
+the heat pump, pellets and a manual wood stove. Enter heat-pump COP and pellet
+fuel assumptions under **Pellet stove**, and wood price per kilogram and useful
+heat per kilogram under **Shadow planning**. Wood is an estimate of fuel cost
+for energy-equivalent heating. Room coverage and the stove's heat release over
+time are outside this cost comparison.
 
 The proposal shows heat-pump power, pellets used, projected stock and pellet
 cost. Projected consumption does not change the Home Assistant helper.

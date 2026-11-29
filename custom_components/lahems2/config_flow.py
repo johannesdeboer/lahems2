@@ -29,12 +29,14 @@ from .const import (
     SETTINGS,
     TARIFF_MAX_AGE,
     TEMPERATURE_MAX_AGE,
+    WOOD_NUMBERS,
     ZONE_ROLES,
     Role,
 )
 from .inputs import Inputs, matches_role
 from .model import numeric_value
 from .sources import Sources
+from .thermal import COMFORT_TOLERANCE, DEFAULT_TOLERANCE, HEAT_SHIFT
 
 GRID_ROLES = {key: ENERGY_ROLES[key] for key in ("grid_meter", "import_price", "export_price")}
 SOLAR_ROLES = {key: ENERGY_ROLES[key] for key in ("pv_power", "solar_forecast")}
@@ -529,7 +531,8 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 "export_limit_w": (0, None),
                 "ev_required_soc_percent": (0, 100),
                 "planning_efficiency_percent": (1, 100),
-                **{key: (minimum, None) for key, minimum in PELLET_NUMBERS.items()},
+                COMFORT_TOLERANCE: (0.1, 2),
+                **{key: (minimum, None) for key, minimum in (PELLET_NUMBERS | WOOD_NUMBERS).items()},
             }
             for key, (minimum, maximum) in number_limits.items():
                 if key in values:
@@ -578,8 +581,11 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         return self._edit_section("solar", SOLAR_ROLES, (), {}, user_input)
 
     async def async_step_shadow_planning(self, user_input=None):
-        return self._edit_section("shadow_planning", PLAN_ROLES, ("planning_efficiency_percent",), {
+        return self._edit_section("shadow_planning", PLAN_ROLES, ("planning_efficiency_percent", HEAT_SHIFT, COMFORT_TOLERANCE, *WOOD_NUMBERS), {
             vol.Required("planning_efficiency_percent", default=90): _number(1, 100),
+            vol.Optional(HEAT_SHIFT, default=False): selector.BooleanSelector(),
+            vol.Optional(COMFORT_TOLERANCE, default=DEFAULT_TOLERANCE): _number(0.1, 2),
+            **{vol.Optional(key): _number(minimum) for key, minimum in WOOD_NUMBERS.items()},
         }, user_input)
 
     async def async_step_pellet_stove(self, user_input=None):

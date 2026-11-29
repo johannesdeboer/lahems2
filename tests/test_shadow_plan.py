@@ -5,11 +5,94 @@ from datetime import UTC, datetime
 import pytest
 
 from custom_components.lahems2.energy import QUARTER
+from custom_components.lahems2.forecast_sources import entsoe_prices, hourly_solar_power
 from custom_components.lahems2.pellet import Pellet, stock_kg
-from custom_components.lahems2.shadow_plan import Battery, QuarterInput, compare, forecast
+from custom_components.lahems2.shadow_plan import Battery, QuarterInput, compare, compare_strategies, forecast
+from custom_components.lahems2.thermal import Observation, ThermalModel, ThermalScenario, fit
 
 START = datetime(2026, 11, 23, 0, 0, tzinfo=UTC)
 
+
+def test_provider_forecasts_preserve_resolution_signs_and_gaps():
+    prices = [{"time": (START + index * QUARTER).isoformat(), "price": value}
+              for index, value in ((0, -0.05), (1, 0.2), (3, 0.4))]
+    assert entsoe_prices({"prices": prices}) == {
+        START: -0.05, START + QUARTER: 0.2, START + 3 * QUARTER: 0.4,
+    }
+    assert entsoe_prices({"prices": [prices[0], {"time": (START + 4 * QUARTER).isoformat(), "price": 0.2}]}) == {}
+    assert hourly_solar_power({"wh_period": {
+        "2026-11-23T01:00:00+01:00": 1200,
+        "2026-11-23T03:00:00+01:00": 0,
+    }}) == {START + interval * QUARTER: power for interval, power in (
+        (0, 1200), (1, 1200), (2, 1200), (3, 1200), (8, 0), (9, 0), (10, 0), (11, 0),
+    )}
+    half_hour_zone = hourly_solar_power({"wh_period": {"2026-11-23T06:00:00+05:30": 800}})
+    assert half_hour_zone == {START + index * QUARTER: 800 for index in range(2, 6)}
+
+
+def test_room_model_calibrates_heating_and_cooling_and_checks_later_history():
+    actual = ThermalModel(0.025, 0.25, 2400, 0, 0)
+    indoor = 20
+    records = []
+    for index in range(160):
+        outdoor = 8 + index % 4
+        power = actual.max_power_w if index % 8 < 4 else 0
+        indoor_next = actual.step(indoor, outdoor, power)
+        records.append(Observation(START + index * QUARTER, indoor, outdoor, power, indoor_next))
+        indoor = indoor_next
+    learned = fit(records)
+    assert learned.loss == pytest.approx(actual.loss)
+    assert learned.gain_per_kw == pytest.approx(actual.gain_per_kw)
+    assert learned.validation_mae_c == pytest.approx(0)
+    assert fit(records[:70]) is None
+    disturbed = records[:120] + [
+        Observation(row.start, row.indoor_c, row.outdoor_c, row.heat_w, row.end_c + 0.8)
+        for row in records[120:]
+    ]
+    assert fit(disturbed) is None
+
+
+def test_heat_can_shift_earlier_and_keeps_comfort_and_the_accepted_ev_schedule():
+    model = ThermalModel(0.02, 0.2, 1500, 0.25, 100)
+    thermal = ThermalScenario(model, 20.0, 20.0, 0.5, (16.0, 16.0, 16.0), "Outdoor forecast")
+    slots = [
+        QuarterInput(START, 300, 0, 0, 0.05, 0.02, 0),
+        QuarterInput(START + QUARTER, 1800, 0, 400, 0.6, 0.02, 1500),
+        QuarterInput(START + 2 * QUARTER, 300, 0, -100, 0.15, 0.08, 0),
+    ]
+    plan = compare_strategies(slots, [], "EUR", thermal=thermal, heat_costs=(3, 0.5, 4, 0.3, 3))
+    rows = plan["intervals"]
+    assert plan["thermal"]["status"] == "Heating shifted"
+    assert [row["heat_pump_proposed_w"] for row in rows] == [1500, 0, 0]
+    assert [row["ev_power_w"] for row in rows] == [0, 400, -100]
+    assert sum(row["household_demand_w"] for row in rows) == sum(slot.demand_w for slot in slots)
+    assert all(row["proposed_within_comfort"] for row in rows)
+    assert plan["proposed_cost"] < plan["baseline_cost"]
+    assert plan["heating_costs"]["wood_fuel_cost"] == pytest.approx(0.1125)
+    assert plan["heating_costs"]["pellet_fuel_cost"] == pytest.approx(0.1406)
+    assert plan["totals"]["ev_charge_cost"] == pytest.approx(0.06)
+    assert plan["totals"]["ev_discharge_value"] == pytest.approx(0.00375, abs=0.00006)
+
+    limited = compare(slots, [], "EUR", import_limit=2250,
+                      thermal=ThermalScenario(model, 20, 20, 0.1, (4, 4, 4), "Outdoor forecast"))
+    assert limited["thermal"]["status"] == "Baseline heat-pump timing retained"
+    assert not limited["intervals"][0]["baseline_within_comfort"]
+
+
+def test_strategy_for_zero_grid_exchange_avoids_trading_through_the_grid():
+    slots = [
+        QuarterInput(START, 500, 0, 0, 0.04, 0.02),
+        QuarterInput(START + QUARTER, 500, 0, 0, 0.3, 0.2),
+    ]
+    battery = Battery(capacity_kwh=4, start_kwh=2, reserve_kwh=0, charge_limit_w=2000, discharge_limit_w=2000)
+    plan = compare_strategies(slots, [battery], "EUR", 1)
+    baseline = plan["alternatives"]["baseline"]
+    zero_grid = plan["alternatives"]["zero_grid"]
+    exchange = lambda strategy: sum(strategy["totals"][field] for field in ("import_kwh", "export_kwh"))
+    assert plan["proposed_cost"] < zero_grid["proposed_cost"]
+    assert exchange(zero_grid) < exchange(plan)
+    assert exchange(zero_grid) == pytest.approx(exchange(baseline))
+    assert all(row["battery_power_w"] == [0] for row in baseline["intervals"])
 
 def test_batteries_do_not_charge_from_ev_export_and_preserve_starting_charge():
     slots = [

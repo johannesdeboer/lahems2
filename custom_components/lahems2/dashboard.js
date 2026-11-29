@@ -1,4 +1,9 @@
 const VIEWS = ["actual", "proposed", "energy_balance", "data_status"];
+const STRATEGIES = [
+  ["baseline", "No intervention", "Keep the forecast load and accepted EV plan"],
+  ["zero_grid", "Zero grid exchange", "Minimize import plus export"],
+  ["trading", "Price trading", "Minimize forecast net cost"],
+];
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -27,7 +32,7 @@ const STYLES = `
   }
   header strong { font-size: 20px; }
   header a { color: inherit; margin-inline-start: auto; }
-  main { max-width: 1080px; margin: auto; padding: clamp(12px, 3vw, 32px); }
+  main { max-width: 1320px; margin: auto; padding: clamp(12px, 3vw, 32px); }
   .intro { border-inline-start: 4px solid var(--primary-color, #00796b); padding-inline-start: 16px; margin-bottom: 20px; }
   h1, h2, p { margin: 0; }
   h1 { font-size: clamp(25px, 4vw, 34px); line-height: 1.15; margin-bottom: 6px; }
@@ -48,6 +53,29 @@ const STYLES = `
   select { font: inherit; color: inherit; background: inherit; border: 1px solid var(--divider-color, #b2bfba); border-radius: 6px; padding: 6px; }
   .schedule dl { margin: 14px 0; }
   .shadow-plan dl { margin-block: 12px; }
+  .strategy-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; margin-block: 14px; }
+  .strategy {
+    display: grid; gap: 5px; text-align: start; border: 1px solid var(--divider-color, #d3dfda);
+    border-radius: 12px; padding: 12px; color: inherit; background: transparent; cursor: pointer; font: inherit;
+  }
+  .strategy[aria-pressed="true"] { border-color: var(--primary-color, #00796b); box-shadow: inset 0 0 0 1px var(--primary-color, #00796b); }
+  .strategy strong { font-size: 15px; }
+  .strategy .strategy-cost { font-weight: 700; font-size: 22px; font-variant-numeric: tabular-nums; }
+  .strategy small { color: var(--secondary-text-color, #465753); }
+  .flow-timeline { display: grid; gap: 4px; margin-block: 16px; }
+  .flow-lane { display: grid; gap: 8px; grid-template-columns: clamp(65px, 14%, 105px) minmax(0, 1fr); align-items: center; }
+  .flow-lane span { font-size: 12px; }
+  .flow-plot {
+    height: 36px; position: relative; display: flex; align-items: stretch; isolation: isolate;
+    background: var(--secondary-background-color, #f0f4f4); border-radius: 5px; cursor: crosshair;
+  }
+  .flow-plot::before { content: ""; position: absolute; inset: 50% 0 auto; border-top: 1px solid var(--divider-color, #9aadb1); z-index: -1; }
+  .flow-column { flex: 1; position: relative; min-width: 0; }
+  .flow-bar { position: absolute; inset-inline: 0 1px; opacity: .92; border-radius: 1px; }
+  .flow-plot .flow-marker { position: absolute; inset-block: 0; border-inline-start: 2px solid var(--primary-text-color, #172421); pointer-events: none; }
+  .flow-ticks { grid-column: 2; display: flex; justify-content: space-between; color: var(--secondary-text-color, #465753); }
+  .shadow-plan h3 { margin: 16px 0 6px; }
+  .room-forecast { display: block; width: 100%; max-width: 680px; margin-block: 10px; }
   .schedule-chart { margin-top: 14px; }
   .chart-grid {
     direction: ltr; display: grid; grid-template-columns: auto minmax(0, 1fr);
@@ -139,7 +167,7 @@ class Lahems2Overview extends HTMLElement {
     this.shadowPlan = element("section", undefined, "shadow-plan");
     this.shadowPlan.hidden = true;
     this.attention = element("section", undefined, "attention");
-    main.append(intro, cards, schedule, this.shadowPlan, this.attention);
+    main.append(intro, cards, this.shadowPlan, schedule, this.attention);
     this.shadowRoot.append(style, header, main);
   }
 
@@ -401,25 +429,69 @@ class Lahems2Overview extends HTMLElement {
   }
 
   renderShadowPlan() {
-    const plan = this.sources.energy_balance?.attributes.shadow_plan;
+    const attributes = this.sources.energy_balance?.attributes;
+    const plan = attributes?.shadow_plan;
     this.shadowPlan.hidden = !plan;
     if (!plan) return;
-    const key = JSON.stringify([this.formatKey, plan]);
+    const thermalNote = attributes?.thermal_note;
+    const strategy = this.planStrategy || "trading";
+    const key = JSON.stringify([this.formatKey, plan, thermalNote, strategy]);
     if (key === this.shadowPlanKey) return;
     this.shadowPlanKey = key;
     this.shadowPlan.replaceChildren(
-      element("h2", "Shadow plan comparison"),
-      element("p", plan.reason || plan.status, "detail"),
+      element("h2", "Energy strategy"),
     );
-    if (plan.baseline_cost == null) return;
-    const savings = plan.proposed_cost == null ? null : plan.baseline_cost - plan.proposed_cost;
+    if (thermalNote) this.shadowPlan.append(element("p", thermalNote, "detail"));
+    if (plan.baseline_cost == null) {
+      this.shadowPlan.append(element("p", plan.reason || plan.status, "detail"));
+      return;
+    }
+    const current = plan.alternatives?.[strategy] || plan;
+    if (plan.alternatives) {
+      const choices = element("div", undefined, "strategy-list");
+      const focused = this.shadowRoot.activeElement?.dataset.strategy;
+      for (const [id, title, description] of STRATEGIES) {
+        const preview = id === "trading" ? plan : plan.alternatives[id];
+        const button = element("button", undefined, "strategy");
+        button.type = "button";
+        button.dataset.strategy = id;
+        button.setAttribute("aria-pressed", String(id === strategy));
+        const exchange = preview.totals ? this.quantity(preview.totals.import_kwh + preview.totals.export_kwh, "kWh exchanged") : preview.status;
+        button.append(
+          element("strong", title),
+          element("span", this.quantity(preview.proposed_cost, plan.currency), "strategy-cost"),
+          element("small", description),
+          element("small", exchange),
+        );
+        button.addEventListener("click", () => {
+          this.planStrategy = id;
+          this.renderShadowPlan();
+        });
+        choices.append(button);
+      }
+      this.shadowPlan.append(choices);
+      if (focused) choices.querySelector(`[data-strategy="${focused}"]`)?.focus({preventScroll: true});
+    }
+    if (current.status !== "Available") this.shadowPlan.append(element("p", current.reason, "detail"));
+    const savings = current.proposed_cost == null ? null : plan.baseline_cost - current.proposed_cost;
+    const totals = current.totals;
     this.shadowPlan.append(this.metrics([
-      ["Baseline cost", this.quantity(plan.baseline_cost, plan.currency)],
-      ["Proposed cost", this.quantity(plan.proposed_cost, plan.currency)],
-      ["Estimated savings", this.quantity(savings, plan.currency)],
-      ...(plan.pellet_cost == null ? [] : [["Proposed pellet cost", this.quantity(plan.pellet_cost, plan.currency)]]),
+      ...(totals ? [
+        ["Grid import cost", this.quantity(totals.import_cost, plan.currency)],
+        ["Grid export revenue", this.quantity(totals.export_income, plan.currency)],
+        ["Difference vs no intervention", this.quantity(-savings, plan.currency)],
+        ...(current.intervals.some(row => row.ev_power_w) ? [
+          ["EV charging cost", this.quantity(totals.ev_charge_cost, plan.currency)],
+          ["EV discharge value", this.quantity(totals.ev_discharge_value, plan.currency)],
+        ] : []),
+      ] : []),
+      ...(current.pellet_cost ? [["Proposed pellet cost", this.quantity(current.pellet_cost, plan.currency)]] : []),
     ]));
-    const intervals = plan.intervals;
+    if (totals && current.intervals.some(row => row.ev_power_w)) this.shadowPlan.append(element(
+      "p", "The accepted EV plan is fixed. EV amounts show its effect on the grid bill and are included in total cost.", "detail",
+    ));
+    const intervals = current.intervals;
+    if (plan.heating_costs) this.renderHeatingCosts(plan.heating_costs, plan.currency);
     if (!intervals?.length) return;
     this.shadowPlan.append(element(
       "p",
@@ -435,17 +507,29 @@ class Lahems2Overview extends HTMLElement {
       select.append(option);
     }
     if (intervals.some((interval) => interval.start === this.inspectedPlanStart)) select.value = this.inspectedPlanStart;
+    const timeline = this.renderFlowTimeline(intervals, index => {
+      select.selectedIndex = index;
+      inspect();
+    });
     const inspect = () => {
       const interval = intervals[select.selectedIndex];
       this.inspectedPlanStart = interval.start;
+      timeline(select.selectedIndex);
       details.replaceChildren(this.metrics([
-        ["Baseline grid", this.flow(interval.baseline_grid_w, "Importing", "Exporting")],
-        ["Proposed grid", this.flow(interval.proposed_grid_w, "Importing", "Exporting")],
+        ["Household demand", this.quantity(interval.household_demand_w == null ? null : interval.household_demand_w / 1000, "kW")],
+        ["Solar production", this.quantity(interval.pv_power_w == null ? null : interval.pv_power_w / 1000, "kW")],
+        ["Grid exchange", this.flow(interval.proposed_grid_w, "Importing", "Exporting")],
         ["Fixed EV power", this.flow(interval.ev_power_w, "Charging", "Discharging")],
         ...(interval.heat_pump_baseline_w == null ? [] : [
           ["Baseline heat pump", this.quantity(interval.heat_pump_baseline_w / 1000, "kW")],
           ["Proposed heat pump", this.quantity(interval.heat_pump_proposed_w / 1000, "kW")],
         ]),
+        ...[["Baseline", "baseline"], ["Proposed", "proposed"]].flatMap(([label, kind]) => {
+          const temperature = interval[kind + "_indoor_end_c"];
+          if (temperature == null) return [];
+          const comfort = interval[kind + "_within_comfort"] ? "Within comfort band" : "Outside comfort band";
+          return [[label + " room temperature at end", this.quantity(temperature, "°C") + " · " + comfort]];
+        }),
         ...(interval.pellet_remaining_kg == null ? [] : [
           ["Pellets used", this.quantity(interval.pellet_used_kg, "kg")],
           ["Projected pellet stock", this.quantity(interval.pellet_remaining_kg, "kg")],
@@ -459,6 +543,134 @@ class Lahems2Overview extends HTMLElement {
     select.addEventListener("change", inspect);
     inspect();
     this.shadowPlan.append(select, details);
+    if (current.thermal) this.renderRoomForecast(current.thermal, intervals);
+  }
+
+  renderHeatingCosts(costs, currency) {
+    this.shadowPlan.append(
+      element("h3", "Heating cost estimates"),
+      this.metrics([
+        ["Heat pump electricity", this.quantity(costs.heat_pump_cost, currency)],
+        ["Pellet fuel", this.quantity(costs.pellet_fuel_cost, currency)],
+        ["Manual wood stove fuel", this.quantity(costs.wood_fuel_cost, currency)],
+      ]),
+      element("p", costs.useful_kwh == null
+        ? "Configure the heat pump COP and fuel data to compare the same useful heat."
+        : `Fuel estimates for ${this.quantity(costs.useful_kwh, "kWh")} of equivalent useful heat. Wood burning is manual; room coverage is not modelled.`, "detail"),
+    );
+  }
+
+  renderFlowTimeline(rows, choose) {
+    const lanes = [
+      ["House", "#6b7b99", "#6b7b99", row => row.household_demand_w],
+      ["Solar PV", "#d7a72b", "#d7a72b", row => row.pv_power_w],
+      ["Grid", "#466bc7", "#2b9689", row => row.proposed_grid_w],
+      ["EV", "#8268c8", "#dc8450", row => row.ev_power_w],
+      ...rows[0].battery_power_w.map((_, index) => [
+        `Battery ${index + 1}`, "#8268c8", "#dc8450", row => row.battery_power_w[index],
+      ]),
+    ];
+    const timeline = element("div", undefined, "flow-timeline");
+    const maximum = Math.max(1, ...lanes.flatMap(([, , , value]) => rows.map(row => Math.abs(value(row) || 0))));
+    const markers = [];
+    for (const [label, positive, negative, value] of lanes) {
+      const lane = element("div", undefined, "flow-lane");
+      const plot = element("div", undefined, "flow-plot");
+      plot.setAttribute("aria-hidden", "true");
+      for (const row of rows) {
+        const column = element("div", undefined, "flow-column");
+        const watts = value(row) || 0;
+        if (watts) {
+          const bar = element("div", undefined, "flow-bar");
+          bar.style.height = `${Math.abs(watts) / maximum * 48}%`;
+          bar.style[watts > 0 ? "bottom" : "top"] = "50%";
+          bar.style.backgroundColor = watts > 0 ? positive : negative;
+          column.append(bar);
+        }
+        plot.append(column);
+      }
+      const marker = element("i", undefined, "flow-marker");
+      markers.push(marker);
+      plot.append(marker);
+      plot.addEventListener("click", event => {
+        const bounds = plot.getBoundingClientRect();
+        if (bounds.width) choose(Math.max(0, Math.min(rows.length - 1, Math.floor((event.clientX - bounds.left) / bounds.width * rows.length))));
+      });
+      lane.append(element("span", label), plot);
+      timeline.append(lane);
+    }
+    const axis = element("div", undefined, "flow-lane");
+    const ticks = element("div", undefined, "flow-ticks");
+    for (const index of new Set([0, Math.floor(rows.length / 2), rows.length - 1])) {
+      ticks.append(element("span", this.axisClock.format(Date.parse(rows[index].start))));
+    }
+    axis.append(ticks);
+    timeline.append(axis);
+    this.shadowPlan.append(
+      element("h3", "Forecast energy flows"),
+      element("p", `Shared scale ±${this.quantity(maximum / 1000, "kW")}. Above zero: demand, generation, import or charging. Below zero: export or discharging.`, "detail"),
+      timeline,
+    );
+    return index => markers.forEach(marker => { marker.style.left = `${(index + 0.5) / rows.length * 100}%`; });
+  }
+
+  renderRoomForecast(thermal, intervals) {
+    const rows = intervals.slice(0, thermal.quarters);
+    const range = this.quantity(thermal.comfort_min_c, "°C") + " to " + this.quantity(thermal.comfort_max_c, "°C");
+    this.shadowPlan.append(
+      element("h3", "Room temperature forecast"),
+      element("p", thermal.reason, "detail"),
+      this.metrics([
+        ["Comfort band", range],
+        ["Outdoor input", thermal.outdoor_source],
+        ["Mean 2-hour validation error", this.quantity(thermal.validation_mae_c, "°C")],
+        ["Calibration", this.quantity(thermal.sample_count, "quarters")],
+      ]),
+    );
+    if (rows.length < 2) return;
+    const canvas = element("canvas", undefined, "room-forecast");
+    canvas.width = 680;
+    canvas.height = 155;
+    canvas.setAttribute("role", "img");
+    canvas.setAttribute("aria-label", "Room temperature by quarter. Inspect each interval for exact values.");
+    this.shadowPlan.append(canvas);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const styles = getComputedStyle(this);
+    const axis = styles.getPropertyValue("--secondary-text-color").trim() || "#465753";
+    const accent = styles.getPropertyValue("--primary-color").trim() || "#00796b";
+    const values = rows.flatMap(row => [row.baseline_indoor_end_c, row.proposed_indoor_end_c]).filter(Number.isFinite);
+    const low = Math.min(thermal.comfort_min_c, ...values) - 0.25;
+    const high = Math.max(thermal.comfort_max_c, ...values) + 0.25;
+    const y = value => 10 + (high - value) / (high - low) * 112;
+    const x = index => 46 + index / (rows.length - 1) * 596;
+    ctx.globalAlpha = 0.16;
+    ctx.fillStyle = accent;
+    ctx.fillRect(x(0), y(thermal.comfort_max_c), x(rows.length - 1) - x(0), y(thermal.comfort_min_c) - y(thermal.comfort_max_c));
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = axis;
+    ctx.font = "14px sans-serif";
+    for (const value of [thermal.comfort_max_c, thermal.comfort_min_c]) {
+      ctx.fillText(this.number.format(value) + "°", 1, y(value) + 5);
+    }
+    for (const [field, label, color, dash, legendX] of [
+      ["baseline_indoor_end_c", "Baseline", axis, [6, 4], 46],
+      ["proposed_indoor_end_c", "Proposed", accent, [], 170],
+    ]) {
+      if (rows[0][field] == null) continue;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.setLineDash(dash);
+      ctx.beginPath();
+      rows.forEach((row, index) => {
+        if (index === 0) ctx.moveTo(x(index), y(row[field]));
+        else ctx.lineTo(x(index), y(row[field]));
+      });
+      ctx.moveTo(legendX, 142);
+      ctx.lineTo(legendX + 24, 142);
+      ctx.stroke();
+      ctx.fillText(label, legendX + 30, 147);
+    }
   }
 }
 

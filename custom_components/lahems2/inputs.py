@@ -25,9 +25,11 @@ from .const import (
     Role,
 )
 from .energy import QUARTER, energy_snapshot
+from .forecast_sources import entsoe_prices
 from .model import active_temperature, numeric_value
 from .shadow_plan import Battery, QuarterInput, forecast
 from .pellet import Pellet, stock_kg
+from .thermal import HORIZON_QUARTERS, ThermalScenario
 
 _INDOOR = {"indoor", "room", "living", "bedroom", "kitchen", "hall", "ambient", "lounge"}
 _EQUIPMENT = {
@@ -185,6 +187,15 @@ class Inputs:
         entry = self.entities.entities.get_entry(registry_id) if registry_id else None
         return entry.entity_id if entry else binding["entity_id"]
 
+    def native_solar_entry(self, binding):
+        """Resolve one selected Forecast.Solar sensor to a loaded config entry."""
+        entity = self.entities.async_get(self.entity_id(binding))
+        if entity and entity.platform == "forecast_solar" and not entity.disabled_by and (
+            not binding.get("registry_id") or entity.id == binding["registry_id"]
+        ):
+            return entity.config_entry_id
+        return None
+
     def reading(
         self, key: str, role: Role, binding: dict | None,
         *, max_age_minutes: float | None = None,
@@ -299,13 +310,13 @@ class Inputs:
             ),
         }
 
-    def planning_inputs(self, profile, snapshot, now, currency):
+    def planning_inputs(self, profile, snapshot, now, currency, thermal_context=None, native_solar=None):
         """Build an immutable comparison request from current Home Assistant states."""
         bindings = profile.get(BINDINGS, {})
         if "demand_forecast" not in bindings:
             return "Not configured", "Choose forecast sources in Configure → Shadow planning.", None
 
-        def read(binding, field, *, power=False):
+        def read(binding, field, *, tariff=False, nonnegative=False):
             entity_id = self.entity_id(binding)
             entry = self.entities.async_get(entity_id)
             if binding.get("registry_id") and (not entry or entry.id != binding["registry_id"]):
@@ -314,23 +325,35 @@ class Inputs:
             state = self.hass.states.get(entity_id)
             if not state or not candidate or candidate.disabled or state.state in {"unknown", "unavailable"}:
                 return {}
-            if not power:
+            if tariff:
                 units = {f"{currency}/kWh"} | ({"€/kWh"} if currency == "EUR" else set())
                 if state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) not in units:
                     return {}
-            return forecast(state.attributes.get("intervals"), field, nonnegative=power)
+                if "intervals" not in state.attributes and entry and entry.platform == "entsoe":
+                    return entsoe_prices(state.attributes)
+            return forecast(state.attributes.get("intervals"), field, nonnegative=nonnegative)
 
-        demand = read(bindings["demand_forecast"], "power_w", power=True)
+        demand = read(bindings["demand_forecast"], "power_w", nonnegative=True)
         heat_pump_binding = bindings.get("heat_pump_demand_forecast")
-        heat_pump = read(heat_pump_binding, "power_w", power=True) if heat_pump_binding else {}
+        heat_pump = read(heat_pump_binding, "power_w", nonnegative=True) if heat_pump_binding else {}
         tariffs = []
         for key in ("import", "export"):
             binding = bindings.get(f"{key}_tariff_forecast") or bindings.get(f"{key}_price")
-            tariffs.append(read(binding, "price_per_kwh") if binding else {})
+            tariffs.append(read(binding, "price_per_kwh", tariff=True) if binding else {})
         solar_sources = bindings.get("solar_forecast", [])
         if bindings.get("pv_power") and not solar_sources:
             return "Waiting for forecasts", "Select a PV forecast for the configured solar production.", None
-        solar = [read(binding, "power_w", power=True) for binding in solar_sources]
+        native_entries = set()
+        solar = []
+        for binding in solar_sources:
+            if entry_id := self.native_solar_entry(binding):
+                native_entries.add(entry_id)
+            else:
+                solar.append(read(binding, "power_w", nonnegative=True))
+        for entry_id in sorted(native_entries):
+            if not (series := (native_solar or {}).get(entry_id)):
+                return "Waiting for forecasts", "Waiting for the selected Forecast.Solar series in Home Assistant.", None
+            solar.append(series)
 
         energy = snapshot["energy"]
         settings = profile.get(SETTINGS, {})
@@ -342,7 +365,7 @@ class Inputs:
             else None
         )
         batteries = tuple(Battery.from_readings(battery) for battery in energy["batteries"])
-        if None in batteries or (not batteries and not pellet):
+        if None in batteries:
             return "Waiting for battery inputs", "Stationary batteries need confirmed limits and a usable charge level at or above reserve.", None
         has_ev = any(key in bindings for key in ("ev_power", "ev_connected", "ev_schedule"))
         if has_ev and energy["ev_connected"] is None:
@@ -369,9 +392,34 @@ class Inputs:
             ))
         if not slots:
             return "Waiting for forecasts", "The next full quarter needs demand and buy/sell prices, plus PV or an accepted EV schedule when applicable.", None
+        thermal = None
+        if thermal_context is not None:
+            model, indoor, outdoor_now, measured_power, target, tolerance = thermal_context
+            outdoor_binding = bindings.get("outdoor_temperature_forecast")
+            outdoor_forecast = read(outdoor_binding, "temperature_c") if outdoor_binding else {}
+            temperatures = []
+            for slot in slots[:HORIZON_QUARTERS]:
+                value = outdoor_forecast.get(slot.start) if outdoor_binding else outdoor_now
+                if slot.heat_pump_w is None or value is None or not -60 <= value <= 55:
+                    break
+                temperatures.append(value)
+            if temperatures:
+                fraction = (start - now).total_seconds() / QUARTER.total_seconds()
+                thermal = ThermalScenario(
+                    model, model.step(indoor, outdoor_now, measured_power, fraction), target, tolerance,
+                    tuple(temperatures), "Outdoor forecast" if outdoor_binding else "Current outdoor temperature held constant",
+                )
         efficiency = settings.get("planning_efficiency_percent", 90) / 100
+        heat_costs = tuple(
+            value if (value := numeric_value(settings.get(key))) is not None and value >= minimum else None
+            for key, minimum in {
+                "heat_pump_cop": 0.01, "pellet_price_per_kg": 0, "pellet_useful_heat_kwh_per_kg": 0.01,
+                "wood_price_per_kg": 0, "wood_useful_heat_kwh_per_kg": 0.01,
+            }.items()
+        )
         return "Calculating", "Comparing future quarters in Shadow Mode.", (
-            tuple(slots), batteries, currency, efficiency, energy["import_limit_w"], energy["export_limit_w"], pellet,
+            tuple(slots), batteries, currency, efficiency, energy["import_limit_w"], energy["export_limit_w"],
+            pellet, thermal, heat_costs,
         )
 
 

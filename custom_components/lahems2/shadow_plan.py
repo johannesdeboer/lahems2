@@ -74,7 +74,7 @@ def _limit_excess(net, import_limit, export_limit):
     return max(0, net - import_limit) + max(0, -net - export_limit)
 
 
-def _battery_plan(battery, slots, committed, efficiency, import_limit, export_limit):
+def _battery_plan(battery, slots, committed, efficiency, import_limit, export_limit, objective):
     """Find the least-cost path through discrete energy levels for one battery."""
     step = (battery.capacity_kwh - battery.reserve_kwh) / 24
     levels = sorted({
@@ -96,13 +96,13 @@ def _battery_plan(battery, slots, committed, efficiency, import_limit, export_li
             destinations.append((index, power))
         transitions.append(destinations)
 
-    scores = {initial: (0.0, 0.0, 0.0)}
+    scores = {initial: (0.0, 0.0, 0.0, 0.0)}
     history = []
     for slot, other in zip(slots, committed, strict=True):
         next_scores = {}
         back = {}
         ev_safe_charge = max(0, slot.pv_w - slot.demand_w) - max(0, other)
-        for origin, (excess, cost, throughput) in scores.items():
+        for origin, (excess, exchange, cost, throughput) in scores.items():
             for destination, power in transitions[origin]:
                 if power * other < -_EPSILON:
                     continue  # Never transfer between stationary batteries.
@@ -111,6 +111,7 @@ def _battery_plan(battery, slots, committed, efficiency, import_limit, export_li
                 grid = slot.grid_w + other + power
                 score = (
                     excess + _limit_excess(grid, import_limit, export_limit),
+                    exchange + (abs(grid) if objective == "zero_grid" else 0),
                     cost + _cost(grid, slot),
                     throughput + abs(power),
                 )
@@ -130,11 +131,11 @@ def _battery_plan(battery, slots, committed, efficiency, import_limit, export_li
     return list(reversed(path))
 
 
-def _dispatch(slots, batteries, efficiency, import_limit, export_limit):
+def _dispatch(slots, batteries, efficiency, import_limit, export_limit, objective):
     committed = [0.0] * len(slots)
     paths = []
     for battery in batteries:
-        path = _battery_plan(battery, slots, committed, efficiency, import_limit, export_limit)
+        path = _battery_plan(battery, slots, committed, efficiency, import_limit, export_limit, objective)
         paths.append(path)
         committed = [other + point[0] for other, point in zip(committed, path, strict=True)]
     grid = [slot.grid_w + power for slot, power in zip(slots, committed, strict=True)]
@@ -162,12 +163,61 @@ def _fuel_choices(slots, grid, pellet):
     return choices
 
 
-def compare(slots, batteries, currency, round_trip_efficiency=0.9, import_limit=None, export_limit=None, pellet=None):
-    """Compare fixed heat-pump demand with proposed dispatch and optional local pellet heat."""
+def _shift_heat(slots, reference_grid, thermal, baseline_temperatures):
+    """Move forecast heating to earlier quarters where it costs less within comfort bounds."""
+    power = [slot.heat_pump_w for slot in slots]
+    baseline = power.copy()
+    shifted = [0.0] * len(slots)
+    # Consume each quarter's original load at most once. Search up to two hours ahead.
+    for donor in sorted(range(len(slots)), key=lambda index: (-slots[index].import_price, index)):
+        remaining = min(power[donor], baseline[donor])
+        best = None
+        for receiver in range(max(0, donor - 8), donor):
+            maximum = min(remaining, thermal.model.max_power_w - power[receiver])
+            if maximum <= _EPSILON:
+                continue
+            buy = reference_grid[receiver] + shifted[receiver]
+            sell = reference_grid[donor] + shifted[donor]
+            for fraction in (1, 0.5, 0.25):
+                amount = maximum * fraction
+                savings = (
+                    _cost(buy, slots[receiver]) + _cost(sell, slots[donor])
+                    - _cost(buy + amount, slots[receiver]) - _cost(sell - amount, slots[donor])
+                )
+                if savings <= (best[0] if best else _EPSILON):
+                    continue
+                candidate = power.copy()
+                candidate[donor] -= amount
+                candidate[receiver] += amount
+                temperatures = thermal.temperatures(candidate)
+                if (
+                    all(thermal.within_comfort(temp) for temp in temperatures)
+                    and temperatures[-1] >= baseline_temperatures[-1] - 0.1
+                ):
+                    best = savings, receiver, amount
+        if best:
+            _, receiver, amount = best
+            power[donor] -= amount
+            power[receiver] += amount
+            shifted[donor] -= amount
+            shifted[receiver] += amount
+    return power if power != baseline else None
+
+
+def compare(
+    slots, batteries, currency, round_trip_efficiency=0.9, import_limit=None, export_limit=None,
+    pellet=None, thermal=None, heat_costs=None, *, objective="trading",
+):
+    """Compare dispatch, optional pellet heat, and a comfort-constrained heat-pump alternative."""
     import_limit = float("inf") if import_limit is None else import_limit
     export_limit = float("inf") if export_limit is None else export_limit
     efficiency = sqrt(round_trip_efficiency)
-    paths, grid = _dispatch(slots, batteries, efficiency, import_limit, export_limit)
+    if objective == "baseline":
+        grid = [slot.grid_w for slot in slots]
+        paths = [[(0, battery.start_kwh / battery.capacity_kwh * 100)] * len(slots) for battery in batteries]
+    else:
+        paths, grid = _dispatch(slots, batteries, efficiency, import_limit, export_limit, objective)
+    battery_only_grid = grid
 
     def feasible(grid_power):
         return all(_limit_excess(net, import_limit, export_limit) <= _EPSILON for net in grid_power)
@@ -175,18 +225,64 @@ def compare(slots, batteries, currency, round_trip_efficiency=0.9, import_limit=
     def grid_cost(grid_power):
         return sum(_cost(net, slot) for net, slot in zip(grid_power, slots, strict=True))
 
+    def score(grid_power, fuel_cost=0):
+        exchange = sum(abs(net) for net in grid_power) if objective == "zero_grid" else 0
+        return round(exchange, 6), round(grid_cost(grid_power) + fuel_cost, 6)
+
     fuel = {}
-    if pellet and (choices := _fuel_choices(slots, grid, pellet)):
+    if objective != "baseline" and pellet and (choices := _fuel_choices(slots, grid, pellet)):
         heated = [
             replace(slot, demand_w=slot.demand_w - choices[index][0]) if index in choices else slot
             for index, slot in enumerate(slots)
         ]
-        combined_paths, combined_grid = _dispatch(heated, batteries, efficiency, import_limit, export_limit)
+        combined_paths, combined_grid = _dispatch(heated, batteries, efficiency, import_limit, export_limit, objective)
         fuel_cost = sum(kg for _, kg in choices.values()) * pellet.price_per_kg
         if feasible(combined_grid) and (
-            not feasible(grid) or grid_cost(combined_grid) + fuel_cost < grid_cost(grid) - _EPSILON
+            not feasible(grid) or score(combined_grid, fuel_cost) < score(grid)
         ):
             paths, grid, fuel = combined_paths, combined_grid, choices
+
+    heat_pump_power = [slot.heat_pump_w for slot in slots]
+    baseline_temperatures, proposed_temperatures = [], []
+    thermal_summary = None
+    if thermal:
+        count = len(thermal.outdoor_c)
+        periods = slots[:count]
+        baseline_temperatures = thermal.temperatures(heat_pump_power[:count])
+        shifted = _shift_heat(periods, battery_only_grid, thermal, baseline_temperatures) if objective == "trading" else None
+        accepted = False
+        if shifted:
+            rescheduled = [
+                replace(slot, demand_w=slot.demand_w - slot.heat_pump_w + power, heat_pump_w=power)
+                for slot, power in zip(periods, shifted, strict=True)
+            ] + list(slots[count:])
+            next_paths, next_grid = _dispatch(rescheduled, batteries, efficiency, import_limit, export_limit, objective)
+            fuel_cost = sum(kg for _, kg in fuel.values()) * pellet.price_per_kg if fuel else 0
+            if feasible(next_grid) and (
+                not feasible(grid) or grid_cost(next_grid) < grid_cost(grid) + fuel_cost - _EPSILON
+            ):
+                paths, grid, fuel = next_paths, next_grid, {}
+                heat_pump_power[:count] = shifted
+                accepted = True
+        if not any(index < count for index in fuel):
+            proposed_temperatures = thermal.temperatures(heat_pump_power[:count])
+        thermal_summary = {
+            "status": "Heating shifted" if accepted else "Baseline heat-pump timing retained",
+            "reason": (
+                "The selected proposal uses pellet heat in the forecast window. Its indoor temperature is not modelled."
+                if not proposed_temperatures else
+                "An earlier heat-pump schedule reduces forecast grid cost within the configured comfort band."
+                if accepted else
+                "No earlier heat-pump schedule improved the complete comparison within the comfort and grid limits."
+                if objective == "trading" else "Room forecast with the baseline heat-pump timing."
+            ),
+            "outdoor_source": thermal.outdoor_source,
+            "comfort_min_c": round(thermal.lower_c, 2),
+            "comfort_max_c": round(thermal.upper_c, 2),
+            "validation_mae_c": round(thermal.model.validation_mae_c, 2),
+            "sample_count": thermal.model.sample_count,
+            "quarters": count,
+        }
 
     remaining = pellet.stock_kg if pellet else None
     rows = []
@@ -197,27 +293,94 @@ def compare(slots, batteries, currency, round_trip_efficiency=0.9, import_limit=
         rows.append({
             "start": slot.start.isoformat(), "end": (slot.start + QUARTER).isoformat(),
             "ev_power_w": slot.ev_w, "baseline_grid_w": slot.grid_w, "proposed_grid_w": round(proposed, 3),
+            "household_demand_w": round(slot.demand_w - (slot.heat_pump_w or 0) + (heat_pump_power[index] or 0) - offset, 3),
+            "pv_power_w": slot.pv_w,
             "battery_power_w": [round(path[index][0], 3) for path in paths],
             "battery_end_soc_percent": [round(path[index][1], 3) for path in paths],
             "import_price": slot.import_price, "export_price": slot.export_price,
             "baseline_cost": _cost(slot.grid_w, slot), "proposed_cost": _cost(proposed, slot),
             "heat_pump_baseline_w": slot.heat_pump_w,
-            "heat_pump_proposed_w": None if slot.heat_pump_w is None else round(slot.heat_pump_w - offset, 3),
+            "heat_pump_proposed_w": None if slot.heat_pump_w is None else round(heat_pump_power[index] - offset, 3),
             "pellet_used_kg": round(kg, 4),
             "pellet_remaining_kg": round(remaining, 4) if remaining is not None else None,
+            **({
+                "baseline_indoor_end_c": round(baseline_temperatures[index], 2),
+                "baseline_within_comfort": thermal.within_comfort(baseline_temperatures[index]),
+                "proposed_indoor_end_c": round(proposed_temperatures[index], 2) if proposed_temperatures else None,
+                "proposed_within_comfort": thermal.within_comfort(proposed_temperatures[index]) if proposed_temperatures else None,
+            } if index < len(baseline_temperatures) else {}),
         })
     valid = feasible(grid)
+    show_rows = valid or objective == "baseline"
     pellet_cost = sum(kg for _, kg in fuel.values()) * pellet.price_per_kg if pellet else 0
     return {
-        "status": "Available" if valid else "No feasible proposal found",
+        "status": "Available" if valid else "Grid limits exceeded" if objective == "baseline" else "No feasible proposal found",
         "reason": (
             "EV power is fixed. Proposed batteries preserve their starting charge and cannot charge from EV export."
-            if valid else "The proposed schedules could not meet the configured grid limits."
+            if valid else "This schedule exceeds the configured grid limits."
         ),
         "currency": currency,
         "round_trip_efficiency_percent": round_trip_efficiency * 100,
         "baseline_cost": round(sum(row["baseline_cost"] for row in rows), 4),
-        "proposed_cost": round(grid_cost(grid) + pellet_cost, 4) if valid else None,
+        "proposed_cost": round(grid_cost(grid) + pellet_cost, 4) if show_rows else None,
         "pellet_cost": round(pellet_cost, 4) if valid and pellet else None,
-        "intervals": rows if valid else [],
+        "intervals": rows if show_rows else [],
+        "totals": _totals(slots, grid) if show_rows else None,
+        **({"heating_costs": _heating_costs(slots, heat_costs)} if heat_costs is not None else {}),
+        **({"thermal": thermal_summary} if thermal_summary else {}),
     }
+
+
+def _totals(slots, grid):
+    import_kwh = export_kwh = import_cost = export_income = charge_cost = discharge_value = 0.0
+    for slot, net in zip(slots, grid, strict=True):
+        imported, exported = max(0, net) / _W_PER_QUARTER_KWH, max(0, -net) / _W_PER_QUARTER_KWH
+        import_kwh += imported
+        export_kwh += exported
+        import_cost += imported * slot.import_price
+        export_income += exported * slot.export_price
+        ev_delta = _cost(net, slot) - _cost(net - slot.ev_w, slot)
+        if slot.ev_w > 0:
+            charge_cost += ev_delta
+        elif slot.ev_w < 0:
+            discharge_value -= ev_delta
+    return {
+        "import_kwh": round(import_kwh, 3), "export_kwh": round(export_kwh, 3),
+        "import_cost": round(import_cost, 4), "export_income": round(export_income, 4),
+        "ev_charge_cost": round(charge_cost, 4), "ev_discharge_value": round(discharge_value, 4),
+    }
+
+
+def _heating_costs(slots, inputs):
+    covered = [slot for slot in slots if slot.heat_pump_w is not None]
+    if not covered:
+        return None
+    cop, pellet_price, pellet_yield, wood_price, wood_yield = inputs
+    electric_kwh = sum(slot.heat_pump_w for slot in covered) / _W_PER_QUARTER_KWH
+    useful_kwh = electric_kwh * cop if cop else None
+    return {
+        "quarters": len(covered),
+        "electric_kwh": round(electric_kwh, 3),
+        "useful_kwh": None if useful_kwh is None else round(useful_kwh, 3),
+        "heat_pump_cost": round(sum(
+            _cost(slot.grid_w, slot) - _cost(slot.grid_w - slot.heat_pump_w, slot) for slot in covered
+        ), 4),
+        "pellet_fuel_cost": round(useful_kwh / pellet_yield * pellet_price, 4)
+        if useful_kwh is not None and pellet_yield and pellet_price is not None else None,
+        "wood_fuel_cost": round(useful_kwh / wood_yield * wood_price, 4)
+        if useful_kwh is not None and wood_yield and wood_price is not None else None,
+    }
+
+
+def compare_strategies(*request, **options):
+    """Use the same forecasts and fixed EV plan for the three selectable strategies."""
+    trading = compare(*request, **options)
+    alternatives = {}
+    for key in ("zero_grid", "baseline"):
+        scenario = compare(*request, objective=key, **options)
+        alternatives[key] = {field: scenario[field] for field in (
+            "status", "reason", "proposed_cost", "pellet_cost", "intervals", "totals",
+        )}
+        if "thermal" in scenario:
+            alternatives[key]["thermal"] = scenario["thermal"]
+    return {**trading, "alternatives": alternatives}

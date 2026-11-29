@@ -26,6 +26,8 @@ def test_provider_forecasts_preserve_resolution_signs_and_gaps():
     }}) == {START + interval * QUARTER: power for interval, power in (
         (0, 1200), (1, 1200), (2, 1200), (3, 1200), (8, 0), (9, 0), (10, 0), (11, 0),
     )}
+    half_hour_zone = hourly_solar_power({"wh_period": {"2026-11-23T06:00:00+05:30": 800}})
+    assert half_hour_zone == {START + index * QUARTER: 800 for index in range(2, 6)}
 
 
 def test_room_model_calibrates_heating_and_cooling_and_checks_later_history():

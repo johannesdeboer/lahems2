@@ -29,7 +29,7 @@ from .forecast_sources import entsoe_prices
 from .model import active_temperature, numeric_value
 from .shadow_plan import Battery, QuarterInput, forecast
 from .pellet import Pellet, stock_kg
-from .thermal import HEAT_SHIFT, HORIZON_QUARTERS, ThermalScenario
+from .thermal import HORIZON_QUARTERS, ThermalScenario
 
 _INDOOR = {"indoor", "room", "living", "bedroom", "kitchen", "hall", "ambient", "lounge"}
 _EQUIPMENT = {
@@ -365,7 +365,7 @@ class Inputs:
             else None
         )
         batteries = tuple(Battery.from_readings(battery) for battery in energy["batteries"])
-        if None in batteries or (not batteries and not pellet and not settings.get(HEAT_SHIFT)):
+        if None in batteries:
             return "Waiting for battery inputs", "Stationary batteries need confirmed limits and a usable charge level at or above reserve.", None
         has_ev = any(key in bindings for key in ("ev_power", "ev_connected", "ev_schedule"))
         if has_ev and energy["ev_connected"] is None:

@@ -37,7 +37,7 @@ def hourly_solar_power(response):
     values = {}
     for stamp, amount in energy.items():
         start, wh = timestamp(stamp), numeric_value(amount)
-        if start is None or start.minute or start.second or start.microsecond or wh is None or wh < 0:
+        if start is None or start.minute % 15 or start.second or start.microsecond or wh is None or wh < 0:
             continue
         for quarter in range(4):
             key = start + quarter * QUARTER

@@ -2,20 +2,11 @@
 
 from .const import RELAY, ROLES
 from .model import numeric_value
+from .thermal import celsius
 
 
 def _value(reading: dict) -> float | None:
     return numeric_value(reading["reading"]) if reading["usable"] else None
-
-
-def _celsius(value: float, unit: str | None) -> float | None:
-    if unit == "°C":
-        return value
-    if unit == "°F":
-        return (value - 32) * 5 / 9
-    if unit == "K":
-        return value - 273.15
-    return None
 
 
 def propose(snapshot: dict, settings: dict, currency: str) -> tuple[str, dict]:
@@ -29,8 +20,8 @@ def propose(snapshot: dict, settings: dict, currency: str) -> tuple[str, dict]:
     threshold = numeric_value(settings.get("pellet_price_threshold"))
     indoor_value = _value(indoor) if indoor else None
     target = numeric_value(thermostat.get("comfort_target"))
-    indoor_c = _celsius(indoor_value, indoor["unit"]) if indoor_value is not None else None
-    target_c = _celsius(target, thermostat.get("comfort_target_unit")) if target is not None else None
+    indoor_c = celsius(indoor_value, indoor["unit"]) if indoor else None
+    target_c = celsius(target, thermostat.get("comfort_target_unit"))
     price = _value(tariff)
 
     tariff_units = {f"{currency}/kWh"}

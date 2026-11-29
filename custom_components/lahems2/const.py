@@ -69,6 +69,7 @@ BATTERY_ROLES = {
 PLAN_ROLES = {
     "demand_forecast": Role("Household demand forecast", numeric=False),
     "heat_pump_demand_forecast": Role("Heat pump electricity forecast", numeric=False),
+    "outdoor_temperature_forecast": Role("Outdoor temperature forecast", numeric=False),
     "import_tariff_forecast": Role("Import tariff forecast", numeric=False),
     "export_tariff_forecast": Role("Export tariff forecast", numeric=False),
 }
@@ -84,4 +85,5 @@ PELLET_NUMBERS = {
     "pellet_max_output_kw": 0.01,
     "heat_pump_cop": 0.01,
 }
+WOOD_NUMBERS = {"wood_price_per_kg": 0, "wood_useful_heat_kwh_per_kg": 0.01}
 ROLES = ZONE_ROLES | HEAT_ROLES | ENERGY_ROLES | PLAN_ROLES | PELLET_ROLES

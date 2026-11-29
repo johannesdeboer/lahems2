@@ -45,8 +45,12 @@ This makes the plan available for inspection before it is used in optimisation.
    The [battery comparison](../README.md#compare-a-stationary-battery-plan-in-shadow-mode)
    implements the first part of this milestone. The [local heat comparison](../README.md#include-the-heat-pump-and-pellet-stove-in-shadow-mode)
    adds optional pellet substitution within its available fuel and useful heat
-   limits. The external EV schedule stays fixed. Predictive room temperature,
-   heat-pump shifting and explicitly modelled energy transfers are future work.
+   limits. The [room forecast](../README.md#predict-room-temperature-and-compare-space-heating-costs)
+   adds a comfort-constrained, earlier heat-pump alternative for Price trading.
+   The strategy dashboard compares that objective with Zero grid exchange and
+   No intervention on the same grid and EV forecasts. A manual wood stove is
+   included in equivalent fuel costs. Multi-zone heating, wood-stove heat release,
+   and explicitly modelled energy transfers are future work.
 4. **Optional execution.** Assign a single writer for each asset. Keep V2G
    Liberty as the EV charger writer while it owns the EV schedule. Apply stationary
    battery setpoints only through a verified control interface, with an explicit

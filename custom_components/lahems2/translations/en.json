@@ -273,14 +273,24 @@
           "import_tariff_forecast": "Import tariff forecast",
           "export_tariff_forecast": "Export tariff forecast",
           "planning_efficiency_percent": "Battery round-trip efficiency (%)",
-          "heat_pump_demand_forecast": "Heat pump electrical demand forecast"
+          "heat_pump_demand_forecast": "Heat pump electrical demand forecast",
+          "outdoor_temperature_forecast": "Outdoor temperature forecast (optional)",
+          "planning_heat_shift": "Compare space-heating schedules using Recorder history",
+          "planning_comfort_tolerance_c": "Allowed room temperature deviation from setpoint (°C)",
+          "wood_price_per_kg": "Wood fuel price per kg (optional)",
+          "wood_useful_heat_kwh_per_kg": "Useful heat from the wood stove (kWh per kg, optional)"
         },
         "data_description": {
           "demand_forecast": "Use a sensor with future intervals in watts. Include heating loads and exclude EV power, solar and battery power.",
           "import_tariff_forecast": "Use a sensor with timestamped prices. When blank, LAHEMS2 checks the configured import price sensor for future intervals.",
           "export_tariff_forecast": "Use a sensor with timestamped prices. When blank, LAHEMS2 checks the configured export price sensor for future intervals.",
           "planning_efficiency_percent": "The same round-trip efficiency applies to all configured batteries in this comparison.",
-          "heat_pump_demand_forecast": "Use timestamped power in watts already included in the household forecast. For pellet replacement, include only the heat pump load that serves spaces the stove can heat."
+          "heat_pump_demand_forecast": "Use timestamped electrical demand in watts for space heating, already included in the household forecast. For pellet replacement, include only the load that serves spaces the stove can heat.",
+          "outdoor_temperature_forecast": "Use quarter-hour intervals with a temperature_c field. Leave blank to hold the current outdoor temperature constant for the comparison.",
+          "planning_heat_shift": "Uses recorded room temperature, outdoor temperature, and measured space-heating power. The room forecast covers up to six hours in Shadow Mode.",
+          "planning_comfort_tolerance_c": "For example, 0.5 gives a comfort band of 19.5 to 20.5 °C at a 20 °C setpoint.",
+          "wood_price_per_kg": "Use the same currency as the electricity tariff. The stove is a manual heat source.",
+          "wood_useful_heat_kwh_per_kg": "Enter delivered heat after stove losses. The comparison estimates fuel cost for the same useful heat."
         }
       },
       "pellet_stove": {

@@ -1,12 +1,14 @@
 """Expose read-only data status, measurements and heating proposals."""
 
 import logging
+from asyncio import gather, timeout
 from datetime import timedelta
 from hashlib import sha256
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity import EntityCategory
@@ -20,11 +22,14 @@ from .const import (
     AREA, BATTERIES, BINDINGS, DOMAIN, HEAT_ROLES, MODE, PELLET_ROLES, PLAN_ROLES,
     RELAY, ROLES, SETTINGS, ZONE_ROLES,
 )
-from .energy import watts
+from .energy import timestamp, watts
+from .forecast_sources import hourly_solar_power
 from .inputs import Inputs, input_bindings
 from .model import numeric_value
 from .planning import propose
-from .shadow_plan import compare
+from .shadow_plan import compare_strategies
+from .thermal import COMFORT_TOLERANCE, DEFAULT_TOLERANCE, HEAT_SHIFT, celsius
+from .thermal_history import async_fit_from_history
 
 _LOGGER = logging.getLogger(__name__)
 _INPUT_GROUPS = {
@@ -121,6 +126,10 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         self._plan_request = None
         self._plan_task = None
         self._plan = {}
+        self._thermal_cache = {}
+        self._thermal_task = None
+        self._solar_cache = {}
+        self._solar_task = None
 
     @callback
     def start(self) -> None:
@@ -150,9 +159,17 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
 
         area = self.profile.get(AREA)
         proposal = propose(snapshot, self.profile.get(SETTINGS, {}), self.hass.config.currency)
+        now = utcnow()
+        native_solar = self._native_solar(now)
+        thermal_context, thermal_note = self._thermal_context(snapshot, now)
         status, reason, request = self._inputs.planning_inputs(
-            self.profile, snapshot, utcnow(), self.hass.config.currency,
+            self.profile, snapshot, now, self.hass.config.currency, thermal_context, native_solar,
         )
+        if thermal_context is not None and (request is None or request[-2] is None):
+            thermal_note = (
+                "Room temperature forecast needs a heat pump power forecast for the next full quarter "
+                "and matching outdoor forecast data when configured."
+            )
         if request is None or request != self._plan_request:
             self._plan = {"status": status, "reason": reason}
             self._plan_request = request
@@ -165,14 +182,113 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             "snapshot": snapshot,
             "proposal": proposal,
             "shadow_plan": self._plan,
+            "thermal_note": thermal_note,
         })
+
+    def _native_solar(self, now):
+        selected = {
+            entry_id for binding in self.profile.get(BINDINGS, {}).get("solar_forecast", ())
+            if (entry_id := self._inputs.native_solar_entry(binding))
+        }
+        due = {entry_id for entry_id in selected if self._solar_cache.get(entry_id, (now,))[0] <= now}
+        if due and self._solar_task is None and self.hass.services.has_service("forecast_solar", "get_forecast"):
+            self._solar_task = self._entry.async_create_background_task(
+                self.hass, self._refresh_solar(due), "LAHEMS2 solar forecast", eager_start=False,
+            )
+        return {
+            entry_id: self._solar_cache[entry_id][1] for entry_id in selected & self._solar_cache.keys()
+        }
+
+    async def _refresh_solar(self, entries):
+        async def read(entry_id):
+            try:
+                async with timeout(15):
+                    data = await self.hass.services.async_call(
+                        "forecast_solar", "get_forecast", {"config_entry": entry_id, "resolution": "hourly"},
+                        blocking=True, return_response=True,
+                    )
+                return hourly_solar_power(data)
+            except (HomeAssistantError, TimeoutError):
+                _LOGGER.debug("Forecast.Solar data unavailable for %s", entry_id, exc_info=True)
+                return {}
+
+        try:
+            rows = await gather(*(read(entry_id) for entry_id in entries))
+        finally:
+            self._solar_task = None
+        now = utcnow()
+        for entry_id, values in zip(entries, rows, strict=True):
+            self._solar_cache[entry_id] = (now + timedelta(minutes=15 if values else 2), values)
+        self._refresh()
+
+    def _thermal_context(self, snapshot, now):
+        settings = self.profile.get(SETTINGS, {})
+        if not settings.get(HEAT_SHIFT):
+            return None, None
+        if "recorder" not in self.hass.config.components:
+            return None, "Room temperature forecasting needs Home Assistant Recorder."
+        indoor = snapshot["active_indoor_temperature"]
+        roles = snapshot["roles"]
+        outdoor = roles[ROLES["outdoor_temperature"].label]
+        pump = roles[ROLES["heat_pump_power"].label]
+        thermostat = roles[ROLES["thermostat"].label]
+        if not indoor or not outdoor["usable"] or not pump["usable"]:
+            return None, "Choose usable room and outdoor sensors and a power meter for the space-heating heat pump."
+        indoor_c = celsius(indoor["reading"], indoor["unit"])
+        outdoor_c = celsius(outdoor["reading"], outdoor["unit"])
+        power = watts(pump["reading"], pump["unit"])
+        target = celsius(thermostat.get("comfort_target"), thermostat.get("comfort_target_unit"))
+        tolerance = numeric_value(settings.get(COMFORT_TOLERANCE, DEFAULT_TOLERANCE))
+        if (
+            None in (indoor_c, outdoor_c, power, target, tolerance)
+            or not 0 <= indoor_c <= 45 or not -60 <= outdoor_c <= 55 or not 0 <= power <= 30000
+            or not 5 <= target <= 35 or not 0.1 <= tolerance <= 2
+            or thermostat["reading"] not in {"heat", "heat_cool", "auto"}
+        ):
+            return None, "Check space-heating measurements, thermostat mode, and the comfort tolerance."
+        reported = timestamp(pump.get("last_reported"))
+        if reported is None or now - reported > timedelta(minutes=15):
+            return None, "The space-heating power reading is older than 15 minutes."
+        source_ids = (indoor["entity_id"], outdoor["entity_id"], pump["entity_id"])
+        if snapshot["pellet_stove"]:
+            relay = roles[ROLES[RELAY].label]
+            if not relay["usable"] or relay["reading"] != "off":
+                return None, "Room forecasting needs the configured pellet heat request to be available and off."
+            source_ids += (relay["entity_id"],)
+        if len(set(source_ids)) != len(source_ids):
+            return None, "Choose separate room, outdoor and space-heating power sources."
+        cached = self._thermal_cache.get(source_ids)
+        if cached is None or now >= cached[0]:
+            if self._thermal_task is None:
+                self._thermal_task = self._entry.async_create_background_task(
+                    self.hass, self._calibrate(now, source_ids), "LAHEMS2 room temperature model", eager_start=False,
+                )
+            return None, "Checking recent Recorder history for room cooling and heat-pump response."
+        _, model, note = cached
+        context = (model, indoor_c, outdoor_c, power, target, tolerance) if model else None
+        return context, note
+
+    async def _calibrate(self, now, source_ids):
+        """Read existing history occasionally and retain only fitted model parameters."""
+        model = None
+        note = "Recorder history needs more usable heating and cooling periods, or the temperature model did not validate."
+        try:
+            model = await async_fit_from_history(self.hass, now, source_ids)
+        except Exception:
+            _LOGGER.exception("Unable to read Recorder history for the LAHEMS2 room temperature model")
+            note = "Recorder history could not be read for the configured space-heating sources."
+        finally:
+            self._thermal_task = None
+        next_check = now + (timedelta(hours=6) if model else timedelta(minutes=30))
+        self._thermal_cache[source_ids] = (next_check, model, None if model else note)
+        self._refresh()
 
     async def _calculate_plan(self):
         """Coalesce updates and discard results for superseded input sets."""
         try:
             while (request := self._plan_request) is not None:
                 try:
-                    result = await self.hass.async_add_executor_job(compare, *request)
+                    result = await self.hass.async_add_executor_job(compare_strategies, *request)
                 except Exception:
                     _LOGGER.exception("Unable to calculate the LAHEMS2 shadow plan")
                     result = {"status": "Unavailable", "reason": "Could not calculate the proposal."}
@@ -342,7 +458,7 @@ class EnergyBalance(SnapshotSensor):
 
     _attr_translation_key = "energy_balance"
     _attr_icon = "mdi:transmission-tower"
-    _unrecorded_attributes = frozenset({"external_ev_schedule", "batteries", "shadow_plan"})
+    _unrecorded_attributes = frozenset({"external_ev_schedule", "batteries", "shadow_plan", "thermal_note"})
 
     @property
     def native_value(self) -> str:
@@ -351,4 +467,7 @@ class EnergyBalance(SnapshotSensor):
     @property
     def extra_state_attributes(self) -> dict:
         data = self.coordinator.data
-        return {**data["snapshot"]["energy"], "shadow_plan": data["shadow_plan"]}
+        return {
+            **data["snapshot"]["energy"], "shadow_plan": data["shadow_plan"],
+            **({"thermal_note": data["thermal_note"]} if data["thermal_note"] else {}),
+        }

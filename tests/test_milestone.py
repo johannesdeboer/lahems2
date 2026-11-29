@@ -15,6 +15,7 @@ from custom_components.lahems2.const import (
     BACKUP, BATTERIES, BINDINGS, DOMAIN, MODE, PRIMARY, RELAY, SETTINGS, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
 from custom_components.lahems2.inputs import Inputs
+from custom_components.lahems2.thermal import HEAT_SHIFT, ThermalModel
 
 THERMOSTAT = "climate.heat_pump"
 GRID = "sensor.grid_power"
@@ -326,6 +327,58 @@ async def test_shadow_plan_reads_live_sources_and_stops_at_missing_quarter(hass,
         hass.states.async_set(prices, "unavailable")
         await hass.async_block_till_done()
         assert hass.states.get(entity_id).attributes["shadow_plan"]["status"] == "Waiting for forecasts"
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_room_forecast_and_strategies_use_configured_space_heat_sources(hass, household):
+    now = datetime.now(UTC)
+    start = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0) + timedelta(minutes=15)
+    inputs = Inputs(hass)
+    outdoor = "sensor.outdoor_air"
+    power = "sensor.space_heating_power"
+    hass.states.async_set(outdoor, "16", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    hass.states.async_set(power, "0", {"device_class": "power", "unit_of_measurement": "W"})
+    hass.states.async_set(THERMOSTAT, "heat", {"temperature": 20, "temperature_unit": "°C"})
+    bindings = {
+        PRIMARY: inputs.bind(UNASSIGNED), "thermostat": inputs.bind(THERMOSTAT),
+        "outdoor_temperature": inputs.bind(outdoor), "heat_pump_power": inputs.bind(power),
+    }
+    for role, field, values, attrs in (
+        ("demand_forecast", "power_w", [300, 1800, 300], {}),
+        ("heat_pump_demand_forecast", "power_w", [0, 1500, 0], {}),
+        ("import_tariff_forecast", "price_per_kwh", [0.05, 0.6, 0.15], {"unit_of_measurement": "EUR/kWh"}),
+        ("export_tariff_forecast", "price_per_kwh", [0.02, 0.02, 0.02], {"unit_of_measurement": "EUR/kWh"}),
+        ("outdoor_temperature_forecast", "temperature_c", [16, 16, 16], {}),
+    ):
+        entity_id = f"sensor.{role}"
+        hass.states.async_set(entity_id, "ready", {**attrs, "intervals": [
+            {
+                "start": (start + timedelta(minutes=15 * index)).isoformat(),
+                "end": (start + timedelta(minutes=15 * (index + 1))).isoformat(),
+                field: value,
+            }
+            for index, value in enumerate(values)
+        ]})
+        bindings[role] = inputs.bind(entity_id)
+
+    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: bindings, SETTINGS: {HEAT_SHIFT: True}, BATTERIES: []})
+    entry.add_to_hass(hass)
+    hass.config.currency = "EUR"
+    hass.config.components.add("recorder")
+    model = ThermalModel(0.02, 0.2, 1500, 0.25, 100)
+    with (
+        patch("custom_components.lahems2.sensor.utcnow", return_value=now),
+        patch("custom_components.lahems2.sensor.async_fit_from_history", return_value=model) as calibration,
+    ):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done(wait_background_tasks=True)
+        entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
+        plan = hass.states.get(entity_id).attributes["shadow_plan"]
+        calibration.assert_awaited_once_with(hass, now, (UNASSIGNED, outdoor, power))
+        assert plan["thermal"]["outdoor_source"] == "Outdoor forecast"
+        assert plan["thermal"]["status"] == "Heating shifted"
+        assert plan["intervals"][0]["proposed_within_comfort"]
+        assert plan["alternatives"]["baseline"]["intervals"][0]["household_demand_w"] == 300
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 

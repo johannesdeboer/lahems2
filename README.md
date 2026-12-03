@@ -109,6 +109,24 @@ Data Status checks for staleness every minute and when a bound entity changes.
 Forecast and schedule bindings report availability and leave
 interpretation of future values to the planner.
 
+## Home batteries sidebar preview
+
+Open **Home batteries** in the sidebar, or visit `/lahems2-batteries` on your Home
+Assistant instance. Select **EcoFlow**, **Sessy**, or **Combined**. The solid
+lines use available power history for the EcoFlow STREAM and two Sessy units.
+The dashed lines show up to nine hours of planned power and expected solar.
+
+The panel prefers a fresh `sensor.battery_dispatch_preview` when the optional
+Home Assistant battery coordinator package is installed. It can also use
+LAHEMS2's own Shadow Mode plan for configured batteries in the Combined view
+and for solar in all views. The recorder must include the battery power
+entities for history to be available.
+
+The preview uses the existing EcoFlow and Sessy entity IDs, and a compatible
+installation can test it without an additional card or dashboard import.
+Battery mode changes remain in the separate controls. LAHEMS2 does not send
+battery setpoints from this panel.
+
 ## Open the LAHEMS2 dashboard
 
 After setting up the integration, select **LAHEMS2** in the Home Assistant

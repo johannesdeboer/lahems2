@@ -622,6 +622,7 @@ async def test_energy_balance_and_external_schedule(hass, household):
     await hass.async_block_till_done()
     entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
     assert frontend.async_panel_exists(hass, "lahems2-overview")
+    assert frontend.async_panel_exists(hass, "lahems2-batteries")
     attributes = hass.states.get(entity_id).attributes
     assert attributes["lahems2_view"] == "energy_balance"
     assert attributes["grid_w"] == -1000
@@ -650,3 +651,4 @@ async def test_energy_balance_and_external_schedule(hass, household):
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert not frontend.async_panel_exists(hass, "lahems2-overview")
+    assert not frontend.async_panel_exists(hass, "lahems2-batteries")

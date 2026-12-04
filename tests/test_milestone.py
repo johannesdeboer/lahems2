@@ -515,6 +515,8 @@ async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, hous
     assert inputs.snapshot(entry.options)["energy"]["phase_measurements"] == {
         "l1": {"current_a": None, "net_power_w": -300},
     }
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass, household):
@@ -540,6 +542,8 @@ async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass
     energy = inputs.snapshot(entry.options)["energy"]
     assert energy["grid_w"] == 1200
     assert energy["grid_meter_status"]["source"] == "backup"
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_data_status_and_temperature_fallback(hass, household):

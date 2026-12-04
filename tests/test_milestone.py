@@ -45,12 +45,12 @@ def household(hass):
         )
         entities[name] = entry.entity_id
         hass.states.async_set(
-            entry.entity_id, "19.5", {"device_class": "temperature", "unit_of_measurement": "�C"}
+            entry.entity_id, "19.5", {"device_class": "temperature", "unit_of_measurement": "°C"}
         )
     registry.async_update_entity(entities["bedroom_air"], area_id=rooms[1].id)
 
-    hass.states.async_set(UNASSIGNED, "20", {"device_class": "temperature", "unit_of_measurement": "�C"})
-    hass.states.async_set(THERMOSTAT, "heat", {"temperature": 21, "temperature_unit": "�C"})
+    hass.states.async_set(UNASSIGNED, "20", {"device_class": "temperature", "unit_of_measurement": "°C"})
+    hass.states.async_set(THERMOSTAT, "heat", {"temperature": 21, "temperature_unit": "°C"})
     hass.states.async_set(GRID, "240", {"device_class": "power", "unit_of_measurement": "W"})
     hass.states.async_set("sensor.import_price", "0.22", {"unit_of_measurement": "EUR/kWh"})
     hass.states.async_set("sensor.battery_power", "-120", {"device_class": "power"})
@@ -148,7 +148,7 @@ async def test_setup_and_edit_in_shadow_mode(hass, household, with_relay):
         assert entry.data[SETTINGS][TARIFF_MAX_AGE] == 15
         assert (RELAY in entry.data[BINDINGS]) == with_relay
         if with_relay:
-            assert attrs["roles"]["Battery 1 � Measured power"]["reading"] == "-120"
+            assert attrs["roles"]["Battery 1 · Measured power"]["reading"] == "-120"
             assert attrs["roles"]["Measured EV power"]["reading"] == "800"
 
         options = hass.config_entries.options
@@ -348,9 +348,9 @@ async def test_room_forecast_and_strategies_use_configured_space_heat_sources(ha
     inputs = Inputs(hass)
     outdoor = "sensor.outdoor_air"
     power = "sensor.space_heating_power"
-    hass.states.async_set(outdoor, "16", {"device_class": "temperature", "unit_of_measurement": "�C"})
+    hass.states.async_set(outdoor, "16", {"device_class": "temperature", "unit_of_measurement": "°C"})
     hass.states.async_set(power, "0", {"device_class": "power", "unit_of_measurement": "W"})
-    hass.states.async_set(THERMOSTAT, "heat", {"temperature": 20, "temperature_unit": "�C"})
+    hass.states.async_set(THERMOSTAT, "heat", {"temperature": 20, "temperature_unit": "°C"})
     bindings = {
         PRIMARY: inputs.bind(UNASSIGNED), "thermostat": inputs.bind(THERMOSTAT),
         "outdoor_temperature": inputs.bind(outdoor), "heat_pump_power": inputs.bind(power),
@@ -499,7 +499,7 @@ async def test_duplicate_battery_names_are_disambiguated(hass):
         {BINDINGS: {"battery_power": inputs.bind(source)}}
         for source in ("sensor.battery_power_left", "sensor.battery_power_right")
     ]
-    assert inputs.battery_names(batteries) == ["LAHEMS Storage � 1", "LAHEMS Storage � 2"]
+    assert inputs.battery_names(batteries) == ["LAHEMS Storage · 1", "LAHEMS Storage · 2"]
 
 
 async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, household):
@@ -759,11 +759,11 @@ async def test_actual_and_proposed_update_without_device_calls(hass, household):
         await hass.async_block_till_done()
         assert hass.states.get(proposed_id).state == "Waiting for import tariff"
 
-        hass.states.async_set(THERMOSTAT, "off", {"temperature": 21, "temperature_unit": "�C"})
+        hass.states.async_set(THERMOSTAT, "off", {"temperature": 21, "temperature_unit": "°C"})
         await hass.async_block_till_done()
         assert hass.states.get(proposed_id).state == "Review thermostat mode"
 
-        hass.states.async_set(indoor, "69.8", {"device_class": "temperature", "unit_of_measurement": "�F"})
+        hass.states.async_set(indoor, "69.8", {"device_class": "temperature", "unit_of_measurement": "°F"})
         await hass.async_block_till_done()
         assert hass.states.get(proposed_id).state == "At or above setpoint"
 

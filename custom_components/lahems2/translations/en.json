@@ -185,8 +185,8 @@
           "heating_source": "Heating",
           "pellet_stove": "Pellet stove",
           "grid": "Grid & tariffs",
-          "phase_meters": "Phase meters",
-          "backup_meter": "Backup P1 meter",
+          "phase_meter_device": "Primary P1 meter",
+          "backup_meter_device": "Backup P1 meter",
           "solar": "Solar",
           "ev_source": "EV",
           "batteries": "Home batteries",
@@ -253,10 +253,27 @@
           "phase_net_forecast": "Use 15-minute l1_w, l2_w and l3_w values, positive for import, before EV and home battery power. Leave empty to assume load or solar can concentrate on any one phase."
         }
       },
+      "phase_meter_device": {
+        "title": "Primary P1 device",
+        "description": "Choose the Home Assistant device that reads your grid connection to find matching sensors. Continue with the device field empty to start from your current selections.",
+        "data": {"device": "Home Assistant device"}
+      },
+      "backup_meter_device": {
+        "title": "Backup P1 device",
+        "description": "Choose the reserve device that measures the same grid connection. Continue with the device field empty to start from your current selections.",
+        "data": {"device": "Home Assistant device"}
+      },
+      "meter_review": {
+        "title": "Check P1 readings",
+        "description": "Check that the readings are fresh, that the phases match your installation, and that the net power sign means what you selected. Use **Check for new reports** to watch briefly for fresh reports before saving.\n\n{readings}",
+        "data": {"action": "Next step"}
+      },
       "phase_meters": {
-        "title": "Live phase meters",
-        "description": "Choose any Home Assistant sensors for your grid connection. Per phase, select a current sensor, a signed net power sensor, or an import and export pair. These readings appear in the battery dashboard and Data Status.",
+        "title": "Primary P1 sensors",
+        "description": "Review the suggested sensors and fill or change any field. Per phase, choose a current sensor, signed net power or an import and export pair.\n\n{suggestions}",
         "data": {
+          "grid_meter": "Primary net grid power",
+          "grid_positive_export": "Positive total power means export",
           "phase_l1_current": "L1 current (A or mA)",
           "phase_l1_power": "L1 signed net power (W or kW)",
           "phase_l1_import": "L1 import power (W or kW)",
@@ -275,7 +292,7 @@
       },
       "backup_meter": {
         "title": "Backup P1 meter",
-        "description": "Choose a separate source measuring the same grid connection. Configure the primary total power in Grid & tariffs and its phase sources in Phase meters. Include equivalent phase readings on the backup to keep phase monitoring available during failover. Leave all backup entities blank to disable failover.",
+        "description": "Review the suggested sensors for the same grid connection. Include equivalent phase readings to keep phase monitoring available during failover. Clear all backup entities to disable failover.\n\n{suggestions}",
         "data": {
           "backup_grid_meter": "Backup total net grid power (W or kW)",
           "backup_phase_l1_current": "Backup L1 current (A or mA)",

@@ -148,18 +148,22 @@ interval. When phase limits are enabled, import and export across different
 phases count separately toward their respective whole-home limits. The
 accepted EV schedule takes up headroom on the charger's phase.
 
-In **Configure → Phase meters**, select any compatible Home Assistant sensors
-for L1, L2 and L3. Each phase can use current in A or mA, signed power in W
-or kW, or separate import and export power sensors. You can change the
-selections when you replace the meter or integration. The live readings appear
-in **Home batteries** and **Data Status**, with an independent freshness limit.
+Open **Configure → Primary P1 meter** and choose the Home Assistant device.
+LAHEMS2 proposes the total and phase sensors it can identify from names and units.
+Review the suggested entities and fill or correct any field. Continue without a
+device to edit your current selections manually. Each phase supports current in
+A or mA, signed power in W or kW, or an import and export pair. The review step
+shows each reading, unit, status, and last report. **Check for new reports** watches
+for up to five seconds before presenting the latest statuses. Save to apply the
+selections. **Home batteries** and **Data Status** continue to monitor the saved
+sources.
 
 ### Backup P1 meter
 
-Select a reserve source under **Configure → Backup P1 meter**. Choose a net
-power sensor and the equivalent phase readings for the same grid connection.
+Select a reserve device under **Configure → Backup P1 meter** and review its net
+power and equivalent phase readings for the same grid connection.
 The reserve can use another integration, units, and sign convention. Set the
-shared live freshness limit under **Phase meters** and the primary recovery
+shared live freshness limit under **Primary P1 meter** and the primary recovery
 delay (30 seconds by default) under **Backup P1 meter**.
 
 LAHEMS2 switches profiles when a required primary reading is unavailable or

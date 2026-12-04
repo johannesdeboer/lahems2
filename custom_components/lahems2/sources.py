@@ -1,10 +1,13 @@
 """Read Home Assistant Energy and suggest compatible LAHEMS2 inputs."""
 
+import re
+from collections import defaultdict
+
 from homeassistant.components.energy import async_get_manager
 from homeassistant.const import ATTR_UNIT_OF_MEASUREMENT
 from homeassistant.helpers import entity_registry as er
 
-from .const import BATTERY_ROLES, ROLES
+from .const import BATTERY_ROLES, PHASE_LABELS, ROLES
 from .inputs import Inputs, matches_role
 from .model import numeric_value
 
@@ -15,6 +18,32 @@ V2G_INPUTS = {
     "ev_schedule": "sensor.v2g_liberty_accepted_ev_schedule",
 }
 _V2G_POWER = "sensor.v2g_liberty_charger_real_charging_power_energ"
+_PHASE = re.compile(r"\b(?:phase|fase|line|l)\s*l?\s*([123])\b")
+_IMPORT = {"import", "afname", "verbruik", "stroomverbruik", "consumption", "consuming", "consumed", "delivery", "delivered"}
+_EXPORT = {"export", "teruglevering", "teruggeleverd", "terugleververmogen", "production", "producing", "produced", "feedin", "returned"}
+_EXCLUDE = {"max", "min", "minimum", "maximum", "peak", "piek", "target", "limit",
+            "setpoint", "scheduled", "forecast", "average", "gemiddeld", "battery", "batterij", "pv", "solar"}
+
+
+def meter_channel(name, unit):
+    """Classify a device sensor only when phase, direction and units agree."""
+    tokens = re.findall(r"[^\W_]+", name.casefold())
+    words = set(tokens)
+    phases = set(_PHASE.findall(" ".join(tokens)))
+    if words & _EXCLUDE or len(phases) > 1:
+        return None
+    phase = next(iter(phases), None)
+    if unit in {"A", "mA"}:
+        return f"phase_l{phase}_current" if phase else None
+    if unit not in {"W", "kW"}:
+        return None
+    imported, exported = bool(words & _IMPORT), bool(words & _EXPORT)
+    if imported and exported:
+        return None
+    if phase:
+        kind = "import" if imported else "export" if exported else "power"
+        return f"phase_l{phase}_{kind}"
+    return "grid_meter" if not (imported or exported) else None
 
 
 class Sources:
@@ -104,6 +133,28 @@ class Sources:
             if len(matches) == 1:
                 defaults[key] = matches[0]
         return defaults
+
+    def meter_defaults(self, device_id, *, backup=False):
+        """Propose coherent live power and phase bindings from one device."""
+        groups = defaultdict(list)
+        for entry in er.async_entries_for_device(self.inputs.entities, device_id):
+            if entry.disabled_by or entry.domain != "sensor":
+                continue
+            state = self.inputs.hass.states.get(entry.entity_id)
+            unit = state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) if state else None
+            channel = meter_channel(
+                f"{entry.entity_id.partition('.')[2]} {entry.name or entry.original_name or ''}", unit
+            )
+            target = f"backup_{channel}" if backup else channel
+            if channel and self._compatible(entry.entity_id, target):
+                groups[channel].append(entry.entity_id)
+        defaults = {key: ids[0] for key, ids in groups.items() if len(ids) == 1}
+        for phase in PHASE_LABELS:
+            net, imp, exp = (f"phase_{phase}_{kind}" for kind in ("power", "import", "export"))
+            if net in defaults or not (imp in defaults and exp in defaults):
+                defaults.pop(imp, None)
+                defaults.pop(exp, None)
+        return {f"backup_{key}": entity for key, entity in defaults.items()} if backup else defaults
 
     def _matches_device_role(self, entity_id, key):
         candidate = self.inputs.candidate(entity_id)

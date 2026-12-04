@@ -1,5 +1,6 @@
 """English setup and options flows for the single heating zone."""
 
+from asyncio import sleep
 from copy import deepcopy
 from html import escape
 
@@ -8,6 +9,7 @@ import probatio as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.util.dt import utcnow
 
 from .const import (
     AREA,
@@ -42,6 +44,7 @@ from .const import (
     ZONE_ROLES,
     Role,
 )
+from .energy import timestamp
 from .inputs import Inputs, matches_role
 from .model import numeric_value
 from .sources import Sources
@@ -441,7 +444,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         self._sources = await Sources.load(self._inputs)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["energy_import", "area", "heating_source", "pellet_stove", "grid", "phase_meters", "backup_meter",
+            menu_options=["energy_import", "area", "heating_source", "pellet_stove", "grid", "phase_meter_device", "backup_meter_device",
                           "solar", "ev_source", "batteries", "shadow_planning"],
         )
 
@@ -535,6 +538,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
 
     def _edit_section(self, step, roles, settings, fields, user_input, suggestions=None):
         errors = {}
+        meter_step = step in {"phase_meters", "backup_meter"}
         if user_input is not None:
             bindings, errors = self._validate_bindings(roles, user_input, self._previous.get(BINDINGS, {}))
             values = {key: user_input[key] for key in settings if key in user_input}
@@ -603,6 +607,11 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 if self._ev_storage:
                     values["ev_energy_source"] = self._ev_storage
             if not errors:
+                if meter_step:
+                    self._meter_draft = (step, roles, settings, bindings, values)
+                    self._meter_check_started = utcnow()
+                    self._meter_form_values = user_input
+                    return self._meter_review()
                 self._replace_bindings(roles, bindings)
                 self._replace_settings(settings, values)
                 return self._finish()
@@ -611,6 +620,11 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             if key in self._previous.get(SETTINGS, {})
         }
         defaults.update(suggestions or {})
+        if meter_step:
+            if self._meter_device_changed:
+                defaults = {key: value for key, value in defaults.items() if key not in roles} | (suggestions or {})
+            if self._meter_form_values is not None:
+                defaults = {key: value for key, value in defaults.items() if key not in roles} | self._meter_form_values
         return self._form(
             step, _role_fields(roles) | fields,
             user_input if user_input is not None else defaults, errors,
@@ -630,12 +644,45 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
     async def async_step_solar(self, user_input=None):
         return self._edit_section("solar", SOLAR_ROLES, (), {}, user_input)
 
+    async def async_step_phase_meter_device(self, user_input=None):
+        return await self._meter_device("phase_meter_device", user_input, backup=False)
+
+    async def async_step_backup_meter_device(self, user_input=None):
+        return await self._meter_device("backup_meter_device", user_input, backup=True)
+
+    async def _meter_device(self, step, user_input, *, backup):
+        key = "backup_grid_meter" if backup else "grid_meter"
+        binding = self._previous.get(BINDINGS, {}).get(key)
+        previous = self._sources.device_for_source(self._inputs.entity_id(binding)) if binding else None
+        errors = {}
+        if user_input is not None:
+            device = user_input.get("device")
+            if device and not self._inputs.devices.async_get(device):
+                errors["device"] = "invalid_source"
+            if not errors:
+                self._meter_form_values = None
+                self._meter_device_changed = bool(device and device != previous)
+                suggestions = self._sources.meter_defaults(device, backup=backup) if device else {}
+                if not self._meter_device_changed:
+                    saved = self._saved_values(BACKUP_METER_ROLES if backup else PHASE_METER_ROLES | {key: ROLES[key]})
+                    prefix = "backup_" if backup else ""
+                    for phase in PHASE_LABELS:
+                        names = {f"{prefix}phase_{phase}_{kind}" for kind in ("power", "import", "export")}
+                        if names & saved.keys():
+                            suggestions = {name: entity for name, entity in suggestions.items() if name not in names}
+                    suggestions = {name: entity for name, entity in suggestions.items() if name not in saved}
+                self._suggestions = suggestions
+                return await (self.async_step_backup_meter() if backup else self.async_step_phase_meters())
+        return self._form(step, {vol.Optional("device"): selector.DeviceSelector()}, user_input, errors)
+
     async def async_step_phase_meters(self, user_input=None):
         return self._edit_section(
-            "phase_meters", PHASE_METER_ROLES, (PHASE_METER_MAX_AGE, "phase_power_positive_export"), {
+            "phase_meters", {"grid_meter": ROLES["grid_meter"], **PHASE_METER_ROLES},
+            (PHASE_METER_MAX_AGE, "grid_positive_export", "phase_power_positive_export"), {
                 vol.Required(PHASE_METER_MAX_AGE, default=self._freshness_default(PHASE_METER_MAX_AGE)): _number(0.05),
+                vol.Optional("grid_positive_export", default=False): selector.BooleanSelector(),
                 vol.Optional("phase_power_positive_export", default=False): selector.BooleanSelector(),
-            }, user_input,
+            }, user_input, self._suggestions,
         )
 
     async def async_step_backup_meter(self, user_input=None):
@@ -645,8 +692,53 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 vol.Optional("backup_grid_positive_export", default=False): selector.BooleanSelector(),
                 vol.Optional("backup_phase_positive_export", default=False): selector.BooleanSelector(),
                 vol.Required(METER_RECOVERY_SECONDS, default=DEFAULT_METER_RECOVERY_SECONDS): _number(0),
-            }, user_input,
+            }, user_input, self._suggestions,
         )
+
+    def _meter_readings(self):
+        _, roles, _, bindings, values = self._meter_draft
+        age = values.get(PHASE_METER_MAX_AGE, self._freshness_default(PHASE_METER_MAX_AGE))
+        for key, binding in bindings.items():
+            role = roles[key]
+            row = self._inputs.reading(key, role, binding, max_age_minutes=age)
+            stamp = timestamp(row.get("last_reported"))
+            received = bool(row["usable"] and stamp and stamp >= self._meter_check_started)
+            yield role, row, received
+
+    def _meter_review(self):
+        lines = []
+        for role, row, received in self._meter_readings():
+            reading = " ".join(str(part) for part in (row["reading"], row["unit"]) if part is not None)
+            report = row.get("last_reported")
+            status = row["status"]
+            if row["usable"]:
+                status = (
+                    "New report received" if received
+                    else "Reading available · waiting for a new report"
+                )
+            detail = " · ".join(part for part in (reading, status, report) if part)
+            lines.append(f"- **{role.label}** · `{row['entity_id']}` · {escape(detail)}")
+        return self._form("meter_review", {
+            vol.Required("action", default="refresh"): self._choice({
+                "refresh": "Check for new reports (up to 5 seconds)", "edit": "Edit sensor selection", "save": "Save settings",
+            }),
+        }, placeholders={"readings": "\n".join(lines) or "No backup sensors selected."})
+
+    async def async_step_meter_review(self, user_input=None):
+        action = (user_input or {}).get("action")
+        step, roles, settings, bindings, values = self._meter_draft
+        if action == "edit":
+            return await (self.async_step_backup_meter() if step == "backup_meter" else self.async_step_phase_meters())
+        if action == "save":
+            self._replace_bindings(roles, bindings)
+            self._replace_settings(settings, values)
+            return self._finish()
+        if action == "refresh":
+            for _ in range(10):
+                if all(received for _, _, received in self._meter_readings()):
+                    break
+                await sleep(0.5)
+        return self._meter_review()
 
     async def async_step_shadow_planning(self, user_input=None):
         return self._edit_section("shadow_planning", PLAN_ROLES, ("planning_efficiency_percent", HEAT_SHIFT, COMFORT_TOLERANCE, *WOOD_NUMBERS), {

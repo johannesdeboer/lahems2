@@ -455,7 +455,13 @@ async def test_configured_sources_are_read_only_device_entities(hass, household)
         assert readings["Pellet stove", RELAY_ENTITY].state == "off"
         assert float(readings["Pellet stove", indoor].state) == 19.5
         assert readings["Heat pump", THERMOSTAT].attributes["comfort_target"] == 21
-        assert float(readings["Battery 1", "sensor.battery_state_of_charge"].state) == 64
+        battery_name = f"LAHEMS {hass.states.get('sensor.battery_power').name}"
+        mirrored_soc = readings[battery_name, "sensor.battery_state_of_charge"]
+        assert float(mirrored_soc.state) == 64
+        mirrored_entity = registry.async_get(mirrored_soc.entity_id)
+        assert mirrored_entity.entity_id.startswith("sensor.lahems_")
+        devices.async_update_device(mirrored_entity.device_id, name_by_user="My EcoFlow")
+        registry.async_update_entity(mirrored_entity.entity_id, name="Custom SoC")
         assert float(readings["Electric vehicle", "sensor.ev_power"].state) == 800
         relay_mirror = readings["Pellet stove", RELAY_ENTITY].entity_id
         hass.states.async_set(RELAY_ENTITY, "on")
@@ -467,7 +473,48 @@ async def test_configured_sources_are_read_only_device_entities(hass, household)
         await hass.async_block_till_done()
         assert registry.async_get(relay_mirror) is None
         assert registry.async_get(RELAY_ENTITY) is not None
+        assert registry.async_get(mirrored_soc.entity_id).name == "Custom SoC"
+        assert devices.async_get(mirrored_entity.device_id).name_by_user == "My EcoFlow"
         service.assert_not_called()
+
+
+async def test_duplicate_battery_names_are_disambiguated(hass):
+    inputs = Inputs(hass)
+    for source in ("sensor.battery_power_left", "sensor.battery_power_right"):
+        hass.states.async_set(source, 0, {"friendly_name": "Storage"})
+    batteries = [
+        {BINDINGS: {"battery_power": inputs.bind(source)}}
+        for source in ("sensor.battery_power_left", "sensor.battery_power_right")
+    ]
+    assert inputs.battery_names(batteries) == ["LAHEMS Storage · 1", "LAHEMS Storage · 2"]
+
+
+async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, household):
+    inputs = Inputs(hass)
+    hass.states.async_set("sensor.provider_a_net", 500, {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.provider_b_in", 0.3, {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.provider_b_out", 600, {"unit_of_measurement": "W"})
+    grid_binding = inputs.bind(GRID)
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        BINDINGS: {"grid_meter": grid_binding, "phase_l1_power": inputs.bind("sensor.provider_a_net")},
+        SETTINGS: {},
+        BATTERIES: [],
+    })
+    entry.add_to_hass(hass)
+    manager = hass.config_entries.options
+    with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
+        result = await choose(manager, entry, "phase_meters")
+        result = await submit(manager, result, "phase_meters", {
+            "phase_l1_import": "sensor.provider_b_in",
+            "phase_l1_export": "sensor.provider_b_out",
+            "phase_meter_max_age_minutes": 1,
+        })
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[BINDINGS]["grid_meter"] == grid_binding
+    assert "phase_l1_power" not in entry.options[BINDINGS]
+    assert inputs.snapshot(entry.options)["energy"]["phase_measurements"] == {
+        "l1": {"current_a": None, "net_power_w": -300},
+    }
 
 
 async def test_data_status_and_temperature_fallback(hass, household):

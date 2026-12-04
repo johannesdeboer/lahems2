@@ -104,9 +104,10 @@ class Lahems2BatteryPanel extends HTMLElement {
     const hero = element("div", null, "hero");
     hero.append(element("h1", "Battery overview"), this.tabs);
     this.metrics = element("div", null, "metrics");
+    this.phaseMeters = element("section");
     this.controls = element("section", null, "controls");
     this.chart = element("section");
-    main.append(hero, this.metrics, this.controls, this.chart);
+    main.append(hero, this.metrics, this.phaseMeters, this.controls, this.chart);
     this.shadowRoot.append(styles, header, main);
   }
 
@@ -171,7 +172,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       const id = battery.soc_entity_id;
       const device = hass.devices?.[hass.entities?.[id]?.device_id];
       const eco = [id, battery.power_entity_id, battery.controller].some(value => /ecoflow/i.test(value ?? ""));
-      return {...battery, index, eco, name: device?.name_by_user ?? device?.name ??
+      return {...battery, index, eco, name: battery.name ?? device?.name_by_user ?? device?.name ??
         (eco ? "EcoFlow" : battery.controller || `Battery ${index + 1}`), color: PALETTE[index % PALETTE.length]};
     });
     if (states[ECO_MODE] && states[ECO_SOC] && !devices.some(device => device.eco)) {
@@ -200,6 +201,22 @@ class Lahems2BatteryPanel extends HTMLElement {
       return card;
     }));
     this.renderControls(states, this.scope === "all" || visible.some(device => device.eco), format);
+    const phases = data.phase_measurements ?? {};
+    this.phaseMeters.hidden = !Object.keys(phases).length;
+    if (!this.phaseMeters.hidden) {
+      const live = element("div", null, "group");
+      for (const phase of ["l1", "l2", "l3"]) {
+        const values = phases[phase];
+        const readings = [
+          values?.current_a != null ? `${format.format(values.current_a)} A` : null,
+          values?.net_power_w != null
+            ? `${format.format(Math.abs(values.net_power_w))} W ${values.net_power_w < 0 ? "export" : "import"}`
+            : null,
+        ].filter(Boolean);
+        live.append(element("p", `${phase.toUpperCase()} · ${readings.join(" · ") || "Unavailable"}`));
+      }
+      this.phaseMeters.replaceChildren(element("h2", "Live grid phases"), live);
+    }
     this.renderChart(visible, data, states, Date.now(), clock, format);
   }
 
@@ -325,6 +342,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     const note = [
       data.batteries?.length ? scenario?.status || "Waiting for a LAHEMS2 forecast" : "Configure batteries in LAHEMS2 to include them in the joint plan.",
       !intervals.length ? scenario?.reason : null,
+      intervals.length ? plan.phase_forecast_method : null,
       devices.some(device => device.index === "ecoflow") ? "EcoFlow uses its own plan until added in LAHEMS2." : null,
       data.ev_schedule_status ? `EV plan: ${data.ev_schedule_status}` : null,
       this.historyError ? "SoC history unavailable" : null,

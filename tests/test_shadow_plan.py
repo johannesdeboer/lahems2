@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from custom_components.lahems2.energy import QUARTER
+from custom_components.lahems2.energy import QUARTER, phase_measurements
 from custom_components.lahems2.forecast_sources import entsoe_prices, hourly_solar_power
 from custom_components.lahems2.pellet import Pellet, stock_kg
 from custom_components.lahems2.shadow_plan import Battery, QuarterInput, compare, compare_strategies, forecast
@@ -125,6 +125,59 @@ def test_infeasible_grid_limit_keeps_reference_cost_only():
     assert plan["baseline_cost"] == pytest.approx(0.2625)
     assert plan["proposed_cost"] is None
     assert plan["intervals"] == []
+
+
+def test_ev_charge_uses_headroom_on_its_phase_and_battery_uses_its_own_phase():
+    slots = [
+        QuarterInput(START, 1500, 0, 2300, 0.02, 0.01, phase_grid_w=(2800, 1000, 0)),
+        QuarterInput(START + QUARTER, 2000, 0, 0, 0.60, 0.40, phase_grid_w=(1000, 1000, 0)),
+    ]
+    l1 = compare(slots, [Battery(4, 2, 0, 2000, 2000, "l1")], "EUR", 1, 5000, 5000, phase_limits=(3000, 3000))
+    l2 = compare(slots, [Battery(4, 2, 0, 2000, 2000, "l2")], "EUR", 1, 5000, 5000, phase_limits=(3000, 3000))
+    assert l1["intervals"][0]["battery_power_w"] == [0]
+    assert l2["intervals"][0]["battery_power_w"][0] > 0
+    assert l2["intervals"][0]["phase_max_w"][0] == 2800
+    assert l2["intervals"][0]["total_import_upper_w"] <= 5000
+
+
+def test_total_limits_check_import_and_export_separately_across_phases():
+    slot = QuarterInput(START, 2500, 2500, 0, 0.20, 0.10, phase_grid_w=(2500, -2500, 0))
+    for limits in [(2000, 5000), (5000, 2000)]:
+        plan = compare_strategies([slot], [], "EUR", 1, *limits, phase_limits=(3000, 3000))
+        assert plan["intervals"] == []
+        baseline = plan["alternatives"]["baseline"]["intervals"][0]
+        assert baseline["total_import_upper_w"] == baseline["total_export_upper_w"] == 2500
+
+
+def test_missing_phase_distribution_uses_worst_case_for_load_and_pv():
+    slot = QuarterInput(
+        START, 1500, 500, 700, 0.20, 0.15,
+        phase_grid_w=(700, 0, 0), phase_distribution_unknown=True,
+    )
+    plan = compare_strategies([slot], [], "EUR", 1, 5000, 5000, phase_limits=(2000, 2000))
+    assert plan["intervals"] == []
+    baseline = plan["alternatives"]["baseline"]["intervals"][0]
+    assert baseline["phase_max_w"] == [2200, 1500, 1500]
+    assert baseline["phase_min_w"] == [200, -500, -500]
+
+
+def test_phase_meter_sources_normalize_units_and_never_treat_a_stale_meter_as_zero():
+    def reading(entity_id, value, unit, usable=True):
+        return {"entity_id": entity_id, "reading": value, "unit": unit, "usable": usable}
+
+    readings = {
+        "L1 current": reading("sensor.input_a", "-4250", "mA"),
+        "L1 net power": reading("sensor.input_b", "0.6", "kW"),
+        "L2 import power": reading("sensor.input_c", "220", "W"),
+        "L2 export power": reading("sensor.input_d", "0.3", "kW"),
+        "L3 import power": reading("sensor.input_e", "720", "W"),
+        "L3 export power": reading("sensor.input_f", "0", "W", usable=False),
+    }
+    assert phase_measurements(readings, positive_export=True) == {
+        "l1": {"current_a": 4.25, "net_power_w": -600},
+        "l2": {"current_a": None, "net_power_w": -80},
+        "l3": {"current_a": None, "net_power_w": None},
+    }
 
 
 def test_forecast_keeps_negative_prices_and_rejects_ambiguous_or_unaligned_rows():

@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from .const import BATTERIES, ROLES, SETTINGS
+from .const import BATTERIES, PHASE_LABELS, PHASE_METER_ROLES, ROLES, SETTINGS
 from .model import numeric_value
 
 QUARTER = timedelta(minutes=15)
@@ -25,6 +25,36 @@ def watts(value: object, unit: str | None) -> float | None:
     factor = {"W": 1, "kW": 1000}.get(unit)
     number = numeric_value(value)
     return numeric_value(number * factor) if factor is not None and number is not None else None
+
+
+def phase_measurements(readings: dict, positive_export: bool) -> dict:
+    """Normalize user-selected phase meters. Keep incomplete or stale measurements empty."""
+    def source(phase, kind):
+        return readings.get(PHASE_METER_ROLES[f"phase_{phase}_{kind}"].label) or {}
+
+    def power(row):
+        return watts(row["reading"], row["unit"]) if row.get("usable") else None
+
+    measurements = {}
+    for phase in PHASE_LABELS:
+        current, net, imported, exported = (source(phase, kind) for kind in ("current", "power", "import", "export"))
+        if not any(row.get("entity_id") for row in (current, net, imported, exported)):
+            continue
+        amps = None
+        if current.get("usable"):
+            factor = {"A": 1, "mA": 0.001}.get(current["unit"])
+            value = numeric_value(current["reading"])
+            if factor is not None and value is not None:
+                amps = abs(value * factor)
+        net_w = power(net)
+        if net_w is not None and positive_export:
+            net_w = -net_w
+        if not net.get("entity_id"):
+            left, right = power(imported), power(exported)
+            if left is not None and right is not None and min(left, right) >= 0:
+                net_w = left - right
+        measurements[phase] = {"current_a": amps, "net_power_w": net_w}
+    return measurements
 
 
 def quarter_hours(rows: object, now: datetime, sign: int) -> tuple[str, list[dict]]:
@@ -107,6 +137,7 @@ def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: d
             "charge_limit_w": battery.get("charge_limit"),
             "discharge_limit_w": battery.get("discharge_limit"),
             "controller": battery.get("controller"),
+            "phase": battery.get("phase"),
         })
 
     components = pv + [battery["power_w"] for battery in batteries]
@@ -130,6 +161,7 @@ def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: d
         "pv_w": numeric_value(sum(pv)) if pv and all(value is not None and value >= 0 for value in pv) else None,
         "ev_w": ev,
         "batteries": batteries,
+        "phase_measurements": phase_measurements(readings, settings.get("phase_power_positive_export", False)),
         "unallocated_load_w": residual,
         "import_limit_w": settings.get("import_limit_w"),
         "export_limit_w": settings.get("export_limit_w"),

@@ -19,7 +19,8 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 from homeassistant.util.dt import utcnow
 
 from .const import (
-    AREA, BATTERIES, BINDINGS, DOMAIN, HEAT_ROLES, MODE, PELLET_ROLES, PLAN_ROLES,
+    AREA, BATTERIES, BINDINGS, DOMAIN, FRESHNESS_DEFAULTS, HEAT_ROLES, MODE, PELLET_ROLES,
+    PHASE_METER_MAX_AGE, PHASE_METER_ROLES, PHASE_ROLES, PLAN_ROLES,
     RELAY, ROLES, SETTINGS, ZONE_ROLES,
 )
 from .energy import timestamp, watts
@@ -37,7 +38,8 @@ _INPUT_GROUPS = {
     **dict.fromkeys(HEAT_ROLES, ("heat_pump", "Heat pump")),
     **dict.fromkeys((*PELLET_ROLES, RELAY, "stove_room_temperature"), ("pellet_stove", "Pellet stove")),
     **dict.fromkeys(PLAN_ROLES, ("forecasts", "Planning forecasts")),
-    **dict.fromkeys(("grid_meter", "import_price", "export_price"), ("grid", "Electricity grid")),
+    **dict.fromkeys(("grid_meter", "import_price", "export_price", *PHASE_ROLES, *PHASE_METER_ROLES),
+                    ("grid", "Electricity grid")),
     **dict.fromkeys(("pv_power", "solar_forecast"), ("solar", "Solar")),
     **dict.fromkeys(("ev_power", "ev_connected", "ev_soc", "ev_departure", "ev_schedule"), ("ev", "Electric vehicle")),
 }
@@ -58,6 +60,7 @@ async def async_setup_entry(
     if coordinator.profile.get(SETTINGS, {}).get("pellet_enabled"):
         entities.append(PelletStove(coordinator, entry))
     inputs = {}
+    battery_names = coordinator._inputs.battery_names(coordinator.profile.get(BATTERIES, []))
     for key, label, role, binding, battery_index in input_bindings(coordinator.profile):
         if not binding:
             continue
@@ -67,7 +70,7 @@ async def async_setup_entry(
             battery = coordinator.profile[BATTERIES][battery_index - 1]
             power = battery[BINDINGS].get("battery_power") or binding
             group = f"battery_{_binding_key(power)}"
-            name = f"Battery {battery_index}"
+            name = battery_names[battery_index - 1]
         sensor = ConfiguredInput(coordinator, entry, key, label, role, group, name, binding)
         inputs.setdefault(sensor.unique_id, sensor)
 
@@ -135,7 +138,13 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
     def start(self) -> None:
         for event in ("entity_registry_updated", "device_registry_updated", "area_registry_updated"):
             self._entry.async_on_unload(self.hass.bus.async_listen(event, self._refresh))
-        self._entry.async_on_unload(async_track_time_interval(self.hass, self._refresh, timedelta(minutes=1)))
+        refresh_seconds = 60
+        if PHASE_METER_ROLES.keys() & self.profile.get(BINDINGS, {}).keys():
+            max_age = self.profile.get(SETTINGS, {}).get(PHASE_METER_MAX_AGE, FRESHNESS_DEFAULTS[PHASE_METER_MAX_AGE])
+            refresh_seconds = min(refresh_seconds, max(1, max_age * 20))
+        self._entry.async_on_unload(
+            async_track_time_interval(self.hass, self._refresh, timedelta(seconds=refresh_seconds))
+        )
         self._entry.async_on_unload(self._unwatch)
         self._refresh()
 

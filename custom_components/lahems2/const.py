@@ -12,7 +12,8 @@ SETTINGS = "settings"
 
 TEMPERATURE_MAX_AGE = "temperature_max_age_minutes"
 TARIFF_MAX_AGE = "tariff_max_age_minutes"
-FRESHNESS_DEFAULTS = {TEMPERATURE_MAX_AGE: 15, TARIFF_MAX_AGE: 15}
+PHASE_METER_MAX_AGE = "phase_meter_max_age_minutes"
+FRESHNESS_DEFAULTS = {TEMPERATURE_MAX_AGE: 15, TARIFF_MAX_AGE: 15, PHASE_METER_MAX_AGE: 0.25}
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,9 @@ TEMPERATURE = "temperature"
 POWER = "power"
 ENERGY = "energy"
 PRIMARY = "indoor_temperature"
+PHASE_LABELS = {"l1": "L1", "l2": "L2", "l3": "L3"}
+PHASES = PHASE_LABELS | {"balanced": "All three phases (balanced)"}
+PHASE_LIMITS = ("phase_import_limit_w", "phase_export_limit_w")
 BACKUP = "backup_temperature"
 RELAY = "pellet_heat_request"
 
@@ -62,6 +66,14 @@ ENERGY_ROLES = {
     "ev_departure": Role("EV departure", device_class="timestamp", numeric=False),
     "ev_schedule": Role("Scheduled EV power", ("sensor", "calendar"), numeric=False),
 }
+PHASE_ROLES = {"phase_net_forecast": Role("Net grid forecast by phase", numeric=False)}
+PHASE_METER_ROLES = {
+    f"phase_{phase}_{measurement}": Role(f"{label} {name}", freshness_setting=PHASE_METER_MAX_AGE)
+    for phase, label in PHASE_LABELS.items()
+    for measurement, name in (
+        ("current", "current"), ("power", "net power"), ("import", "import power"), ("export", "export power"),
+    )
+}
 BATTERY_ROLES = {
     "battery_power": Role("Measured power", device_class=POWER, required=True),
     "battery_soc": Role("State of charge", required=True),
@@ -86,4 +98,4 @@ PELLET_NUMBERS = {
     "heat_pump_cop": 0.01,
 }
 WOOD_NUMBERS = {"wood_price_per_kg": 0, "wood_useful_heat_kwh_per_kg": 0.01}
-ROLES = ZONE_ROLES | HEAT_ROLES | ENERGY_ROLES | PLAN_ROLES | PELLET_ROLES
+ROLES = ZONE_ROLES | HEAT_ROLES | ENERGY_ROLES | PLAN_ROLES | PELLET_ROLES | PHASE_ROLES | PHASE_METER_ROLES

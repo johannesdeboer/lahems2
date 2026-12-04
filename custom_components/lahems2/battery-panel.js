@@ -8,6 +8,14 @@ const ECO_SOC = "sensor.ecoflow_stream_system_s2_system_soc";
 const ECO_POWER = "sensor.ecoflow_stream_system_s2_system_battery_power";
 const ECO_STATUS = "sensor.ecoflow_stream_system_ecoflow_stream_status";
 const PRICES = "sensor.consumption_prices";
+const SELL_PRICES = "sensor.production_prices";
+const ECO_DETAILS = [
+  ["Mode after restart", "input_select.ecoflow_stream_mode_after_restart"],
+  ["EcoFlow meter", "sensor.ecoflow_stream_system_s2_system_grid_power"],
+  ["Grid-port target", "number.ecoflow_stream_system_s3_grid_port_target_power"],
+  ["Minimum SoC", "number.ecoflow_stream_system_s3_soc_lower_limit"],
+  ["Maximum SoC", "number.ecoflow_stream_system_s3_soc_upper_limit"],
+];
 const SVG = "http://www.w3.org/2000/svg";
 
 function element(tag, text, className) {
@@ -31,6 +39,13 @@ function numeric(value) {
 function soc(value) {
   const percent = numeric(value);
   return percent != null && percent >= 0 && percent <= 100 ? percent : null;
+}
+
+function currentPrice(state) {
+  const quarter = Math.floor(Date.now() / QUARTER) * QUARTER;
+  const attributes = state?.attributes;
+  if (!(Date.parse(attributes?.end_of_fixed_prices_dt) >= quarter + QUARTER)) return null;
+  return numeric(attributes.records?.find(row => Date.parse(row.time) === quarter)?.price);
 }
 
 function ecoForecast(states, now) {
@@ -103,7 +118,8 @@ class Lahems2BatteryPanel extends HTMLElement {
     const balance = hass.states[this.balanceId] ??
       Object.values(hass.states).find(entity => entity.attributes.lahems2_view === "energy_balance");
     this.balanceId = balance?.entity_id;
-    const watched = [balance, ...[ECO_MODE, ECO_AUTOMATION, ECO_FORECAST, ECO_SOC, ECO_POWER, ECO_STATUS, PRICES]
+    const watched = [balance, ...[ECO_MODE, ECO_AUTOMATION, ECO_FORECAST, ECO_SOC, ECO_POWER, ECO_STATUS, PRICES,
+      SELL_PRICES, ...ECO_DETAILS.map(([, id]) => id)]
       .map(id => hass.states[id])];
     if (watched.some((state, index) => state !== this.watched?.[index]) || !this.watched) {
       this.watched = watched;
@@ -183,11 +199,11 @@ class Lahems2BatteryPanel extends HTMLElement {
         `${format.format(device.soc_percent)}%`), element("p", flow, "muted"));
       return card;
     }));
-    this.renderControls(states, this.scope === "all" || visible.some(device => device.eco));
+    this.renderControls(states, this.scope === "all" || visible.some(device => device.eco), format);
     this.renderChart(visible, data, states, Date.now(), clock, format);
   }
 
-  renderControls(states, show) {
+  renderControls(states, show, format) {
     const state = states[ECO_MODE];
     this.controls.hidden = !show || !state?.attributes.options?.length;
     if (this.controls.hidden) return;
@@ -203,9 +219,25 @@ class Lahems2BatteryPanel extends HTMLElement {
       button.disabled = states[ECO_AUTOMATION]?.state !== "on";
       row.append(button);
     }
-    const link = element("a", "EcoFlow meter, limits and restart settings");
-    link.href = "/tv-dashboard/ecoflow-stream";
-    this.controls.replaceChildren(element("h2", "EcoFlow operating mode"), row, status, link);
+    const details = element("div", null, "group");
+    for (const [label, entityId] of ECO_DETAILS) {
+      const current = states[entityId];
+      if (!current) continue;
+      const value = numeric(current.state);
+      const display = value == null ? current.state :
+        `${format.format(value)} ${current.attributes.unit_of_measurement ?? ""}`.trim();
+      const field = element("button", `${label} · ${display}`);
+      field.type = "button";
+      field.onclick = () => this.dispatchEvent(new CustomEvent("hass-more-info",
+        {detail: {entityId}, bubbles: true, composed: true}));
+      details.append(field);
+    }
+    const prices = [[PRICES, "Buy"], [SELL_PRICES, "Sell"]].flatMap(([id, name]) => {
+      const value = currentPrice(states[id]);
+      return value == null ? [] : [`${name} ${format.format(value)} ct/kWh`];
+    });
+    if (prices.length) details.append(element("p", prices.join(" · "), "muted"));
+    this.controls.replaceChildren(element("h2", "EcoFlow operating mode"), row, status, details);
   }
 
   renderChart(devices, data, states, now, clock, format) {

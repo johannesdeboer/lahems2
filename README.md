@@ -125,8 +125,8 @@ required input is missing, the panel shows why the LAHEMS2 forecast is waiting.
 When the existing EcoFlow mode helper and automation are present, the panel
 shows their operating mode buttons for EcoFlow and can display the controller's
 own SoC forecast. EcoFlow can appear in the panel before it is added to the
-joint LAHEMS2 plan. The controls link opens the original view for advanced
-settings. Those buttons invoke the existing EcoFlow automation. The LAHEMS2
+joint LAHEMS2 plan. The limits and restart settings open their Home Assistant
+entity dialogs. The mode buttons invoke the existing EcoFlow automation. The LAHEMS2
 strategy buttons select a preview and do not send battery setpoints.
 
 ## Open the LAHEMS2 dashboard

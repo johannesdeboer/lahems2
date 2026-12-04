@@ -87,6 +87,7 @@
           "reserve": "Minimum reserve (%)",
           "power_sign": "Power sign convention",
           "controller": "Battery controller",
+          "phase": "Electrical phase",
           "add_another": "Add another battery",
           "remove_battery": "Remove this battery"
         }
@@ -171,6 +172,7 @@
           "reserve": "Minimum reserve (%)",
           "power_sign": "Power sign convention",
           "controller": "Battery controller",
+          "phase": "Electrical phase",
           "remove_battery": "Remove this battery"
         }
       },
@@ -238,10 +240,15 @@
           "grid_positive_export": "Positive grid power means export",
           "import_limit_w": "Grid import limit (W)",
           "export_limit_w": "Grid export limit (W)",
+          "phase_import_limit_w": "Import limit for each phase (W)",
+          "phase_export_limit_w": "Export limit for each phase (W)",
+          "phase_net_forecast": "Optional net load forecast by phase",
           "tariff_max_age_minutes": "Tariff freshness limit (minutes)"
         },
         "data_description": {
-          "tariff_max_age_minutes": "Maximum time since Home Assistant last reported an import or export price. Use 15 minutes for a source that reports each quarter-hour tariff."
+          "tariff_max_age_minutes": "Maximum time since Home Assistant last reported an import or export price. Use 15 minutes for a source that reports each quarter-hour tariff.",
+          "phase_import_limit_w": "Set both phase limits and both whole-home limits to check phases in the planner.",
+          "phase_net_forecast": "Use 15-minute l1_w, l2_w and l3_w values, positive for import, before EV and home battery power. Leave empty to assume load or solar can concentrate on any one phase."
         }
       },
       "solar": {
@@ -262,7 +269,8 @@
           "ev_departure": "EV departure timestamp sensor",
           "ev_required_soc_percent": "Required EV charge at departure (%)",
           "ev_positive_discharge": "Positive EV power means discharge",
-          "ev_schedule": "Scheduled EV power from the external controller"
+          "ev_schedule": "Scheduled EV power from the external controller",
+          "ev_phase": "Charger electrical phase"
         }
       },
       "shadow_planning": {

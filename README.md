@@ -117,6 +117,12 @@ all batteries or a single unit. The filled lines show recorded SoC, the dashed
 lines show planned SoC per battery, and the amber line shows the buy price on a
 separate scale. The chart covers the last five and next nineteen hours.
 
+LAHEMS names each battery device after the source device, for example
+**LAHEMS EcoFlow** or **LAHEMS Sessy Top**. If the source device is unnamed,
+the measured power entity provides the name. Duplicate names are
+disambiguated. New mirror entity IDs include the device name. Existing entity
+IDs and names edited in Home Assistant are preserved.
+
 **Trading**, **Zero grid** and **Baseline** let you preview the joint LAHEMS2
 plan. The planner uses the accepted external EV schedule when the EV is
 connected. Each battery has separate limits, capacity and reserve. When a
@@ -128,6 +134,30 @@ own SoC forecast. EcoFlow can appear in the panel before it is added to the
 joint LAHEMS2 plan. The limits and restart settings open their Home Assistant
 entity dialogs. The mode buttons invoke the existing EcoFlow automation. The LAHEMS2
 strategy buttons select a preview and do not send battery setpoints.
+
+### Grid and phase limits
+
+In **Configure → Grid & tariffs**, set the total import and export limits in W
+and the import and export limits that apply individually to L1, L2 and L3.
+Confirm the wired phase for each battery in **Home batteries** and for the
+charger in **EV**. Select **All three phases (balanced)** only for devices that
+distribute their power evenly across the three phases.
+
+The planner checks each phase and the whole connection in every 15-minute
+interval. When phase limits are enabled, import and export across different
+phases count separately toward their respective whole-home limits. The
+accepted EV schedule takes up headroom on the charger's phase.
+
+With no phase forecast source, the planner allows for all household demand or
+all PV generation landing on any single phase. To use a tighter envelope,
+select a phase forecast sensor whose `intervals` attribute contains complete
+quarter-hours with `start`, `end`, `l1_w`, `l2_w` and `l3_w`. Those powers
+describe household demand minus PV before EV and home-battery flows. Positive
+values indicate import. A gap in a selected source ends the verified horizon.
+
+These are quarter-hour planning limits in Shadow Mode. Live dispatch will
+also need fresh per-phase current and whole-home measurements, verified
+charger and battery mappings, and a stop response when data becomes stale.
 
 ## Open the LAHEMS2 dashboard
 

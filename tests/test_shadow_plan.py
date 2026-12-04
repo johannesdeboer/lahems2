@@ -127,6 +127,40 @@ def test_infeasible_grid_limit_keeps_reference_cost_only():
     assert plan["intervals"] == []
 
 
+def test_ev_charge_uses_headroom_on_its_phase_and_battery_uses_its_own_phase():
+    slots = [
+        QuarterInput(START, 1500, 0, 2300, 0.02, 0.01, phase_grid_w=(2800, 1000, 0)),
+        QuarterInput(START + QUARTER, 2000, 0, 0, 0.60, 0.40, phase_grid_w=(1000, 1000, 0)),
+    ]
+    l1 = compare(slots, [Battery(4, 2, 0, 2000, 2000, "l1")], "EUR", 1, 5000, 5000, phase_limits=(3000, 3000))
+    l2 = compare(slots, [Battery(4, 2, 0, 2000, 2000, "l2")], "EUR", 1, 5000, 5000, phase_limits=(3000, 3000))
+    assert l1["intervals"][0]["battery_power_w"] == [0]
+    assert l2["intervals"][0]["battery_power_w"][0] > 0
+    assert l2["intervals"][0]["phase_max_w"][0] == 2800
+    assert l2["intervals"][0]["total_import_upper_w"] <= 5000
+
+
+def test_total_limits_check_import_and_export_separately_across_phases():
+    slot = QuarterInput(START, 2500, 2500, 0, 0.20, 0.10, phase_grid_w=(2500, -2500, 0))
+    for limits in [(2000, 5000), (5000, 2000)]:
+        plan = compare_strategies([slot], [], "EUR", 1, *limits, phase_limits=(3000, 3000))
+        assert plan["intervals"] == []
+        baseline = plan["alternatives"]["baseline"]["intervals"][0]
+        assert baseline["total_import_upper_w"] == baseline["total_export_upper_w"] == 2500
+
+
+def test_missing_phase_distribution_uses_worst_case_for_load_and_pv():
+    slot = QuarterInput(
+        START, 1500, 500, 700, 0.20, 0.15,
+        phase_grid_w=(700, 0, 0), phase_distribution_unknown=True,
+    )
+    plan = compare_strategies([slot], [], "EUR", 1, 5000, 5000, phase_limits=(2000, 2000))
+    assert plan["intervals"] == []
+    baseline = plan["alternatives"]["baseline"]["intervals"][0]
+    assert baseline["phase_max_w"] == [2200, 1500, 1500]
+    assert baseline["phase_min_w"] == [200, -500, -500]
+
+
 def test_forecast_keeps_negative_prices_and_rejects_ambiguous_or_unaligned_rows():
     row = {"start": START.isoformat(), "end": (START + QUARTER).isoformat(), "price_per_kwh": -0.12}
     assert forecast([row], "price_per_kwh") == {START: -0.12}

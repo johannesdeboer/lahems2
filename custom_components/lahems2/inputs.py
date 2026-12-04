@@ -1,6 +1,7 @@
 """Read Home Assistant inputs and resolve entity and device area assignments."""
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 
 from homeassistant.const import ATTR_DEVICE_CLASS, ATTR_UNIT_OF_MEASUREMENT
@@ -9,6 +10,7 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.dt import utcnow
+from homeassistant.util import slugify
 
 from .const import (
     BACKUP,
@@ -18,6 +20,8 @@ from .const import (
     ENERGY_ROLES,
     FRESHNESS_DEFAULTS,
     PELLET_ROLES,
+    PHASE_LIMITS,
+    PHASES,
     PRIMARY,
     RELAY,
     ROLES,
@@ -27,7 +31,7 @@ from .const import (
 from .energy import QUARTER, energy_snapshot
 from .forecast_sources import entsoe_prices
 from .model import active_temperature, numeric_value
-from .shadow_plan import Battery, QuarterInput, forecast
+from .shadow_plan import Battery, QuarterInput, forecast, phase_power
 from .pellet import Pellet, stock_kg
 from .thermal import HORIZON_QUARTERS, ThermalScenario
 
@@ -99,6 +103,31 @@ class Inputs:
     def area_name(self, area_id: str | None) -> str:
         area = self.areas.async_get_area(area_id) if area_id else None
         return area.name if area else area_id or "Unassigned"
+
+    def battery_names(self, batteries: list[dict]) -> list[str]:
+        """Use the source device's name, disambiguating names that yield the same ID."""
+        names = []
+        for battery in batteries:
+            bindings = battery[BINDINGS]
+            source = self.entity_id(bindings["battery_power"])
+            entries = (self.entities.async_get(self.entity_id(binding)) for binding in bindings.values())
+            device = next((device for entry in entries if entry and entry.device_id
+                           if (device := self.devices.async_get(entry.device_id))), None)
+            candidate = self.candidate(source)
+            name = (device.name_by_user or device.name) if device else None
+            names.append(name or (candidate.name if candidate else source))
+        counts = Counter(slugify(name) for name in names)
+        used = set()
+        unique = []
+        for index, name in enumerate(names, 1):
+            candidate = f"LAHEMS {name}"
+            if counts[slugify(name)] > 1 or slugify(candidate) in used:
+                candidate = f"{candidate} · {index}"
+            while slugify(candidate) in used:
+                candidate += f" · {index}"
+            used.add(slugify(candidate))
+            unique.append(candidate)
+        return unique
 
     def candidate(self, entity_id: str) -> Candidate | None:
         entry = self.entities.async_get(entity_id)
@@ -278,6 +307,10 @@ class Inputs:
             )
             for key, label, role, binding, _ in input_bindings(profile)
         }
+        names = self.battery_names(profile.get(BATTERIES, []))
+        for index, name in enumerate(names, 1):
+            for role in BATTERY_ROLES.values():
+                readings[f"Battery {index} · {role.label}"]["display_name"] = f"{name} · {role.label}"
         active = active_temperature(readings[ROLES[PRIMARY].label], readings[ROLES[BACKUP].label])
         schedule = readings[ROLES["ev_schedule"].label]
         schedule_state = self.hass.states.get(schedule["entity_id"]) if schedule["usable"] else None
@@ -297,10 +330,13 @@ class Inputs:
                 },
                 "heat_request": readings[ROLES[RELAY].label]["reading"],
             }
+        energy = energy_snapshot(
+            readings, profile, schedule_state.attributes.get("intervals") if schedule_state else None, utcnow()
+        )
+        for battery, name in zip(energy["batteries"], names, strict=True):
+            battery["name"] = name
         return {
-            "energy": energy_snapshot(
-                readings, profile, schedule_state.attributes.get("intervals") if schedule_state else None, utcnow()
-            ),
+            "energy": energy,
             "roles": readings,
             "pellet_stove": pellet,
             "active_indoor_temperature": active,
@@ -373,6 +409,21 @@ class Inputs:
         needs_ev = has_ev and energy["ev_connected"] is True
         ev = forecast(energy["external_ev_schedule"], "power_w") if needs_ev else {}
 
+        phase_limits = None
+        phase_series = None
+        phase_binding = bindings.get("phase_net_forecast")
+        if phase_binding or any(key in settings for key in PHASE_LIMITS):
+            phase_limits = tuple(numeric_value(settings.get(key)) for key in PHASE_LIMITS)
+            total_limits = [numeric_value(energy[key]) for key in ("import_limit_w", "export_limit_w")]
+            if any(value is None or value < 0 for value in (*phase_limits, *total_limits)):
+                return "Phase limits incomplete", "Set both total and per-phase limits in Grid & tariffs.", None
+            if any(battery.phase not in PHASES for battery in batteries):
+                return "Battery phase unknown", "Confirm the connected phase for each battery in Home batteries.", None
+            if needs_ev and settings.get("ev_phase") not in PHASES:
+                return "EV phase unknown", "Confirm the connected charger phase in EV settings.", None
+            if phase_binding:
+                phase_series = [read(phase_binding, key) for key in ("l1_w", "l2_w", "l3_w")]
+
         start = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
         if start < now:
             start += QUARTER
@@ -383,12 +434,25 @@ class Inputs:
             prices = [series.get(quarter) for series in tariffs]
             pv = [series.get(quarter) for series in solar]
             ev_w = ev.get(quarter) if needs_ev else 0
+            phase_grid = None
+            if phase_limits is not None:
+                phases = tuple(series.get(quarter) for series in phase_series) if phase_series else (0.0, 0.0, 0.0)
+                if None in phases:
+                    if not slots:
+                        return "Waiting for phase forecasts", "The next full quarter needs a forecast for L1, L2 and L3.", None
+                    break
+                if ev_w is not None:
+                    phase_grid = tuple(load + power for load, power in zip(
+                        phases, phase_power(ev_w, settings.get("ev_phase")), strict=True,
+                    ))
             if None in [load, *prices, *pv, ev_w]:
                 break
             heat_w = heat_pump.get(quarter)
             slots.append(QuarterInput(
                 quarter, load, sum(pv), ev_w, *prices,
                 heat_pump_w=heat_w if heat_w is not None and heat_w <= load else None,
+                phase_grid_w=phase_grid,
+                phase_distribution_unknown=phase_limits is not None and phase_series is None,
             ))
         if not slots:
             return "Waiting for forecasts", "The next full quarter needs demand and buy/sell prices, plus PV or an accepted EV schedule when applicable.", None
@@ -419,7 +483,7 @@ class Inputs:
         )
         return "Calculating", "Comparing future quarters in Shadow Mode.", (
             tuple(slots), batteries, currency, efficiency, energy["import_limit_w"], energy["export_limit_w"],
-            pellet, thermal, heat_costs,
+            pellet, thermal, heat_costs, phase_limits,
         )
 
 

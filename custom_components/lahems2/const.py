@@ -33,6 +33,8 @@ TEMPERATURE = "temperature"
 POWER = "power"
 ENERGY = "energy"
 PRIMARY = "indoor_temperature"
+PHASES = {"l1": "L1", "l2": "L2", "l3": "L3", "balanced": "All three phases (balanced)"}
+PHASE_LIMITS = ("phase_import_limit_w", "phase_export_limit_w")
 BACKUP = "backup_temperature"
 RELAY = "pellet_heat_request"
 
@@ -62,6 +64,7 @@ ENERGY_ROLES = {
     "ev_departure": Role("EV departure", device_class="timestamp", numeric=False),
     "ev_schedule": Role("Scheduled EV power", ("sensor", "calendar"), numeric=False),
 }
+PHASE_ROLES = {"phase_net_forecast": Role("Net grid forecast by phase", numeric=False)}
 BATTERY_ROLES = {
     "battery_power": Role("Measured power", device_class=POWER, required=True),
     "battery_soc": Role("State of charge", required=True),
@@ -86,4 +89,4 @@ PELLET_NUMBERS = {
     "heat_pump_cop": 0.01,
 }
 WOOD_NUMBERS = {"wood_price_per_kg": 0, "wood_useful_heat_kwh_per_kg": 0.01}
-ROLES = ZONE_ROLES | HEAT_ROLES | ENERGY_ROLES | PLAN_ROLES | PELLET_ROLES
+ROLES = ZONE_ROLES | HEAT_ROLES | ENERGY_ROLES | PLAN_ROLES | PELLET_ROLES | PHASE_ROLES

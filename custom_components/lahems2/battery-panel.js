@@ -171,7 +171,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       const id = battery.soc_entity_id;
       const device = hass.devices?.[hass.entities?.[id]?.device_id];
       const eco = [id, battery.power_entity_id, battery.controller].some(value => /ecoflow/i.test(value ?? ""));
-      return {...battery, index, eco, name: device?.name_by_user ?? device?.name ??
+      return {...battery, index, eco, name: battery.name ?? device?.name_by_user ?? device?.name ??
         (eco ? "EcoFlow" : battery.controller || `Battery ${index + 1}`), color: PALETTE[index % PALETTE.length]};
     });
     if (states[ECO_MODE] && states[ECO_SOC] && !devices.some(device => device.eco)) {
@@ -325,6 +325,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     const note = [
       data.batteries?.length ? scenario?.status || "Waiting for a LAHEMS2 forecast" : "Configure batteries in LAHEMS2 to include them in the joint plan.",
       !intervals.length ? scenario?.reason : null,
+      intervals.length ? plan.phase_forecast_method : null,
       devices.some(device => device.index === "ecoflow") ? "EcoFlow uses its own plan until added in LAHEMS2." : null,
       data.ev_schedule_status ? `EV plan: ${data.ev_schedule_status}` : null,
       this.historyError ? "SoC history unavailable" : null,

@@ -107,6 +107,7 @@ def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: d
             "charge_limit_w": battery.get("charge_limit"),
             "discharge_limit_w": battery.get("discharge_limit"),
             "controller": battery.get("controller"),
+            "phase": battery.get("phase"),
         })
 
     components = pv + [battery["power_w"] for battery in batteries]

@@ -38,6 +38,8 @@ class QuarterInput:
     import_price: float
     export_price: float
     heat_pump_w: float | None = None
+    phase_grid_w: tuple[float, float, float] | None = None
+    phase_distribution_unknown: bool = False
 
     @property
     def grid_w(self):
@@ -51,6 +53,7 @@ class Battery:
     reserve_kwh: float
     charge_limit_w: float
     discharge_limit_w: float
+    phase: str | None = None
 
     @classmethod
     def from_readings(cls, values):
@@ -63,7 +66,14 @@ class Battery:
             return None
         if capacity <= 0 or not 0 <= reserve <= soc <= 100 or min(charge, discharge) < 0:
             return None
-        return cls(capacity, capacity * soc / 100, capacity * reserve / 100, charge, discharge)
+        return cls(capacity, capacity * soc / 100, capacity * reserve / 100, charge, discharge, values.get("phase"))
+
+
+def phase_power(total: float, phase: str) -> tuple[float, float, float]:
+    """Allocate grid-side power to the wired phase or a confirmed balanced inverter."""
+    if phase == "balanced":
+        return (total / 3,) * 3
+    return tuple(total if label == phase else 0.0 for label in ("l1", "l2", "l3"))
 
 
 def _cost(net, slot):
@@ -74,7 +84,37 @@ def _limit_excess(net, import_limit, export_limit):
     return max(0, net - import_limit) + max(0, -net - export_limit)
 
 
-def _battery_plan(battery, slots, committed, efficiency, import_limit, export_limit, objective):
+def _phase_bounds(slot, phases):
+    base = slot.phase_grid_w
+    if slot.phase_distribution_unknown:
+        # Without a distribution forecast, any one phase may carry the entire
+        # non-storage load or solar generation for this quarter.
+        return _add_phases(base, phases), -slot.pv_w, slot.demand_w
+    # Assign discrepancies and heat shifts to any phase, conservatively.
+    residual = slot.grid_w - sum(base)
+    return _add_phases(base, phases), min(0, residual), max(0, residual)
+
+
+def _grid_excess(slot, planned, phases, import_limit, export_limit, phase_limits):
+    if phase_limits is None:
+        return _limit_excess(slot.grid_w + planned, import_limit, export_limit)
+
+    phase_import, phase_export = phase_limits
+    loads, low, high = _phase_bounds(slot, phases)
+    by_phase = sum(
+        max(0, net + high - phase_import) + max(0, -net - low - phase_export)
+        for net in loads
+    )
+    imported = sum(max(0, net) for net in loads) + high
+    exported = sum(max(0, -net) for net in loads) - low
+    return by_phase + max(0, imported - import_limit) + max(0, exported - export_limit)
+
+
+def _add_phases(first, second):
+    return tuple(left + right for left, right in zip(first, second, strict=True))
+
+
+def _battery_plan(battery, slots, committed, phases, efficiency, import_limit, export_limit, objective, phase_limits):
     """Find the least-cost path through discrete energy levels for one battery."""
     step = (battery.capacity_kwh - battery.reserve_kwh) / 24
     levels = sorted({
@@ -98,7 +138,7 @@ def _battery_plan(battery, slots, committed, efficiency, import_limit, export_li
 
     scores = {initial: (0.0, 0.0, 0.0, 0.0)}
     history = []
-    for slot, other in zip(slots, committed, strict=True):
+    for slot, other, other_phases in zip(slots, committed, phases, strict=True):
         next_scores = {}
         back = {}
         ev_safe_charge = max(0, slot.pv_w - slot.demand_w) - max(0, other)
@@ -109,8 +149,12 @@ def _battery_plan(battery, slots, committed, efficiency, import_limit, export_li
                 if slot.ev_w < 0 and power > max(0, ev_safe_charge) + _EPSILON:
                     continue  # Only independently available PV surplus can charge a battery.
                 grid = slot.grid_w + other + power
+                phase_load = (
+                    _add_phases(other_phases, phase_power(power, battery.phase))
+                    if phase_limits is not None else ()
+                )
                 score = (
-                    excess + _limit_excess(grid, import_limit, export_limit),
+                    excess + _grid_excess(slot, other + power, phase_load, import_limit, export_limit, phase_limits),
                     exchange + (abs(grid) if objective == "zero_grid" else 0),
                     cost + _cost(grid, slot),
                     throughput + abs(power),
@@ -131,15 +175,19 @@ def _battery_plan(battery, slots, committed, efficiency, import_limit, export_li
     return list(reversed(path))
 
 
-def _dispatch(slots, batteries, efficiency, import_limit, export_limit, objective):
+def _dispatch(slots, batteries, efficiency, import_limit, export_limit, objective, phase_limits):
     committed = [0.0] * len(slots)
+    phases = [(0.0, 0.0, 0.0)] * len(slots)
     paths = []
     for battery in batteries:
-        path = _battery_plan(battery, slots, committed, efficiency, import_limit, export_limit, objective)
+        path = _battery_plan(battery, slots, committed, phases, efficiency, import_limit, export_limit, objective, phase_limits)
         paths.append(path)
         committed = [other + point[0] for other, point in zip(committed, path, strict=True)]
+        if phase_limits is not None:
+            phases = [_add_phases(other, phase_power(point[0], battery.phase))
+                      for other, point in zip(phases, path, strict=True)]
     grid = [slot.grid_w + power for slot, power in zip(slots, committed, strict=True)]
-    return paths, grid
+    return paths, grid, phases
 
 
 def _fuel_choices(slots, grid, pellet):
@@ -206,21 +254,26 @@ def _shift_heat(slots, reference_grid, thermal, baseline_temperatures):
 
 def compare(
     slots, batteries, currency, round_trip_efficiency=0.9, import_limit=None, export_limit=None,
-    pellet=None, thermal=None, heat_costs=None, *, objective="trading",
+    pellet=None, thermal=None, heat_costs=None, phase_limits=None, *, objective="trading",
 ):
     """Compare dispatch, optional pellet heat, and a comfort-constrained heat-pump alternative."""
     import_limit = float("inf") if import_limit is None else import_limit
     export_limit = float("inf") if export_limit is None else export_limit
     efficiency = sqrt(round_trip_efficiency)
+    planned_slots = slots
     if objective == "baseline":
         grid = [slot.grid_w for slot in slots]
         paths = [[(0, battery.start_kwh / battery.capacity_kwh * 100)] * len(slots) for battery in batteries]
+        phases = [(0.0, 0.0, 0.0)] * len(slots)
     else:
-        paths, grid = _dispatch(slots, batteries, efficiency, import_limit, export_limit, objective)
+        paths, grid, phases = _dispatch(slots, batteries, efficiency, import_limit, export_limit, objective, phase_limits)
     battery_only_grid = grid
 
-    def feasible(grid_power):
-        return all(_limit_excess(net, import_limit, export_limit) <= _EPSILON for net in grid_power)
+    def feasible(candidate_slots, grid_power, phase_powers):
+        return all(
+            _grid_excess(slot, net - slot.grid_w, flow, import_limit, export_limit, phase_limits) <= _EPSILON
+            for slot, net, flow in zip(candidate_slots, grid_power, phase_powers, strict=True)
+        )
 
     def grid_cost(grid_power):
         return sum(_cost(net, slot) for net, slot in zip(grid_power, slots, strict=True))
@@ -235,12 +288,15 @@ def compare(
             replace(slot, demand_w=slot.demand_w - choices[index][0]) if index in choices else slot
             for index, slot in enumerate(slots)
         ]
-        combined_paths, combined_grid = _dispatch(heated, batteries, efficiency, import_limit, export_limit, objective)
+        combined_paths, combined_grid, combined_phases = _dispatch(
+            heated, batteries, efficiency, import_limit, export_limit, objective, phase_limits
+        )
         fuel_cost = sum(kg for _, kg in choices.values()) * pellet.price_per_kg
-        if feasible(combined_grid) and (
-            not feasible(grid) or score(combined_grid, fuel_cost) < score(grid)
+        if feasible(heated, combined_grid, combined_phases) and (
+            not feasible(planned_slots, grid, phases) or score(combined_grid, fuel_cost) < score(grid)
         ):
             paths, grid, fuel = combined_paths, combined_grid, choices
+            planned_slots, phases = heated, combined_phases
 
     heat_pump_power = [slot.heat_pump_w for slot in slots]
     baseline_temperatures, proposed_temperatures = [], []
@@ -256,12 +312,15 @@ def compare(
                 replace(slot, demand_w=slot.demand_w - slot.heat_pump_w + power, heat_pump_w=power)
                 for slot, power in zip(periods, shifted, strict=True)
             ] + list(slots[count:])
-            next_paths, next_grid = _dispatch(rescheduled, batteries, efficiency, import_limit, export_limit, objective)
+            next_paths, next_grid, next_phases = _dispatch(
+                rescheduled, batteries, efficiency, import_limit, export_limit, objective, phase_limits
+            )
             fuel_cost = sum(kg for _, kg in fuel.values()) * pellet.price_per_kg if fuel else 0
-            if feasible(next_grid) and (
-                not feasible(grid) or grid_cost(next_grid) < grid_cost(grid) + fuel_cost - _EPSILON
+            if feasible(rescheduled, next_grid, next_phases) and (
+                not feasible(planned_slots, grid, phases) or grid_cost(next_grid) < grid_cost(grid) + fuel_cost - _EPSILON
             ):
                 paths, grid, fuel = next_paths, next_grid, {}
+                planned_slots, phases = rescheduled, next_phases
                 heat_pump_power[:count] = shifted
                 accepted = True
         if not any(index < count for index in fuel):
@@ -290,6 +349,15 @@ def compare(
         offset, kg = fuel.get(index, (0, 0))
         if remaining is not None:
             remaining = max(0, remaining - kg)
+        phase_values = {}
+        if phase_limits is not None:
+            loads, low, high = _phase_bounds(planned_slots[index], phases[index])
+            phase_values = {
+                "phase_min_w": [round(load + low, 3) for load in loads],
+                "phase_max_w": [round(load + high, 3) for load in loads],
+                "total_import_upper_w": round(sum(max(0, load) for load in loads) + high, 3),
+                "total_export_upper_w": round(sum(max(0, -load) for load in loads) - low, 3),
+            }
         rows.append({
             "start": slot.start.isoformat(), "end": (slot.start + QUARTER).isoformat(),
             "ev_power_w": slot.ev_w, "baseline_grid_w": slot.grid_w, "proposed_grid_w": round(proposed, 3),
@@ -303,6 +371,7 @@ def compare(
             "heat_pump_proposed_w": None if slot.heat_pump_w is None else round(heat_pump_power[index] - offset, 3),
             "pellet_used_kg": round(kg, 4),
             "pellet_remaining_kg": round(remaining, 4) if remaining is not None else None,
+            **phase_values,
             **({
                 "baseline_indoor_end_c": round(baseline_temperatures[index], 2),
                 "baseline_within_comfort": thermal.within_comfort(baseline_temperatures[index]),
@@ -310,7 +379,7 @@ def compare(
                 "proposed_within_comfort": thermal.within_comfort(proposed_temperatures[index]) if proposed_temperatures else None,
             } if index < len(baseline_temperatures) else {}),
         })
-    valid = feasible(grid)
+    valid = feasible(planned_slots, grid, phases)
     show_rows = valid or objective == "baseline"
     pellet_cost = sum(kg for _, kg in fuel.values()) * pellet.price_per_kg if pellet else 0
     return {
@@ -320,6 +389,12 @@ def compare(
             if valid else "This schedule exceeds the configured grid limits."
         ),
         "currency": currency,
+        "phase_limits_checked": phase_limits is not None,
+        "phase_forecast_method": (
+            "Conservative load and solar allocation" if any(slot.phase_distribution_unknown for slot in slots)
+            else "Per-phase forecast" if phase_limits is not None
+            else "Aggregate forecast"
+        ),
         "round_trip_efficiency_percent": round_trip_efficiency * 100,
         "baseline_cost": round(sum(row["baseline_cost"] for row in rows), 4),
         "proposed_cost": round(grid_cost(grid) + pellet_cost, 4) if show_rows else None,

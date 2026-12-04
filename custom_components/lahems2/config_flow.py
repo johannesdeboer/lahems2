@@ -22,6 +22,9 @@ from .const import (
     MODE,
     PELLET_NUMBERS,
     PELLET_ROLES,
+    PHASE_LIMITS,
+    PHASE_ROLES,
+    PHASES,
     PLAN_ROLES,
     PRIMARY,
     RELAY,
@@ -41,8 +44,8 @@ from .thermal import COMFORT_TOLERANCE, DEFAULT_TOLERANCE, HEAT_SHIFT
 GRID_ROLES = {key: ENERGY_ROLES[key] for key in ("grid_meter", "import_price", "export_price")}
 SOLAR_ROLES = {key: ENERGY_ROLES[key] for key in ("pv_power", "solar_forecast")}
 EV_ROLES = {key: role for key, role in ENERGY_ROLES.items() if key.startswith("ev_")}
-GRID_SETTINGS = (TARIFF_MAX_AGE, "grid_positive_export", "import_limit_w", "export_limit_w")
-EV_SETTINGS = ("ev_positive_discharge", "ev_required_soc_percent")
+GRID_SETTINGS = (TARIFF_MAX_AGE, "grid_positive_export", "import_limit_w", "export_limit_w", *PHASE_LIMITS)
+EV_SETTINGS = ("ev_positive_discharge", "ev_required_soc_percent", "ev_phase")
 
 
 def _entity_picker(role: Role, include: list[str] | None = None) -> selector.EntitySelector:
@@ -311,6 +314,7 @@ class _Wizard:
                 "options": ["positive_charge", "positive_discharge"], "translation_key": "power_sign",
             }),
             vol.Optional("controller"): selector.TextSelector(),
+            vol.Optional("phase"): self._choice({"unset": "Not confirmed", **PHASES}),
         }
         if not self._section_mode:
             fields[vol.Optional("add_another", default=False)] = selector.BooleanSelector()
@@ -346,6 +350,7 @@ class _Wizard:
                         **{key: user_input[key] for key in minimums},
                         "power_sign": user_input["power_sign"],
                         "controller": user_input["controller"].strip(),
+                        "phase": user_input.get("phase", previous.get("phase", "unset")),
                     }
                     if self._section_mode and existing:
                         self._profile[BATTERIES][self._battery_index] = battery
@@ -529,6 +534,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 TARIFF_MAX_AGE: (1, None),
                 "import_limit_w": (0, None),
                 "export_limit_w": (0, None),
+                **dict.fromkeys(PHASE_LIMITS, (0, None)),
                 "ev_required_soc_percent": (0, 100),
                 "planning_efficiency_percent": (1, 100),
                 COMFORT_TOLERANCE: (0.1, 2),
@@ -541,6 +547,10 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                         errors[key] = "invalid_number"
                     else:
                         values[key] = value
+            if step == "grid" and ("phase_net_forecast" in bindings or any(key in values for key in PHASE_LIMITS)):
+                for key in ("import_limit_w", "export_limit_w", *PHASE_LIMITS):
+                    if key not in values:
+                        errors[key] = "required_setting"
             if step == "ev":
                 ev_binding = bindings.get("ev_power")
                 ev_power = self._inputs.entity_id(ev_binding) if ev_binding else None
@@ -574,8 +584,9 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             vol.Optional("grid_positive_export", default=False): selector.BooleanSelector(),
             vol.Optional("import_limit_w"): _number(0),
             vol.Optional("export_limit_w"): _number(0),
+            **{vol.Optional(key): _number(0) for key in PHASE_LIMITS},
         }
-        return self._edit_section("grid", GRID_ROLES, GRID_SETTINGS, fields, user_input)
+        return self._edit_section("grid", GRID_ROLES | PHASE_ROLES, GRID_SETTINGS, fields, user_input)
 
     async def async_step_solar(self, user_input=None):
         return self._edit_section("solar", SOLAR_ROLES, (), {}, user_input)
@@ -627,14 +638,12 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         return self._edit_section("ev", EV_ROLES, (*EV_SETTINGS, "ev_energy_source"), {
             vol.Optional("ev_positive_discharge", default=False): selector.BooleanSelector(),
             vol.Optional("ev_required_soc_percent"): _number(0, 100),
+            vol.Optional("ev_phase"): self._choice({"unset": "Not confirmed", **PHASES}),
         }, user_input, self._suggestions)
 
     async def async_step_batteries(self, user_input=None):
         options = {"new": "Add a battery"}
-        for index, battery in enumerate(self._saved_batteries):
-            power = self._inputs.entity_id(battery[BINDINGS]["battery_power"])
-            candidate = self._inputs.candidate(power)
-            options[str(index)] = f"Battery {index + 1} · {candidate.name if candidate else power}"
+        options.update({str(index): name for index, name in enumerate(self._inputs.battery_names(self._saved_batteries))})
         errors = {}
         if user_input is not None:
             selected = user_input.get("battery_slot")

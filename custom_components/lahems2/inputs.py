@@ -14,6 +14,7 @@ from homeassistant.util import slugify
 
 from .const import (
     BACKUP,
+    BACKUP_METER_ROLES,
     BATTERIES,
     BATTERY_ROLES,
     BINDINGS,
@@ -21,6 +22,7 @@ from .const import (
     FRESHNESS_DEFAULTS,
     PELLET_ROLES,
     PHASE_LIMITS,
+    PHASE_METER_MAX_AGE,
     PHASE_METER_ROLES,
     PHASES,
     PRIMARY,
@@ -31,6 +33,7 @@ from .const import (
 )
 from .energy import QUARTER, energy_snapshot
 from .forecast_sources import entsoe_prices
+from .grid_meter import GridMeterFailover
 from .model import active_temperature, numeric_value
 from .shadow_plan import Battery, QuarterInput, forecast, phase_power
 from .pellet import Pellet, stock_kg
@@ -89,6 +92,7 @@ class Inputs:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
+        self._meter_failover = GridMeterFailover()
         self.entities = er.async_get(hass)
         self.devices = dr.async_get(hass)
         self.areas = ar.async_get(hass)
@@ -281,7 +285,9 @@ class Inputs:
             key == RELAY and state.state not in {"on", "off"}
         ):
             result["status"] = "Invalid reading"
-        elif key in PHASE_METER_ROLES and (
+        elif (key in PHASE_METER_ROLES or key in BACKUP_METER_ROLES or (
+            key == "grid_meter" and max_age_minutes is not None
+        )) and (
             result["unit"] not in ({"A", "mA"} if key.endswith("_current") else {"W", "kW"})
             or (key.endswith(("_import", "_export")) and numeric_value(state.state) < 0)
         ):
@@ -307,9 +313,13 @@ class Inputs:
     def snapshot(self, profile: dict) -> dict:
         """Produce role-level data status and the active indoor measurement."""
         prefs = FRESHNESS_DEFAULTS | profile.get(SETTINGS, {})
+        backup_enabled = "backup_grid_meter" in profile.get(BINDINGS, {})
         readings = {
             label: self.reading(
-                key, role, binding, max_age_minutes=prefs.get(role.freshness_setting)
+                key, role, binding,
+                max_age_minutes=prefs.get(
+                    PHASE_METER_MAX_AGE if backup_enabled and key == "grid_meter" else role.freshness_setting
+                ),
             )
             for key, label, role, binding, _ in input_bindings(profile)
         }
@@ -336,8 +346,10 @@ class Inputs:
                 },
                 "heat_request": readings[ROLES[RELAY].label]["reading"],
             }
+        now = utcnow()
+        meter = self._meter_failover.update(readings, prefs, now) if backup_enabled else None
         energy = energy_snapshot(
-            readings, profile, schedule_state.attributes.get("intervals") if schedule_state else None, utcnow()
+            readings, profile, schedule_state.attributes.get("intervals") if schedule_state else None, now, meter= meter
         )
         for battery, name in zip(energy["batteries"], names, strict=True):
             battery["name"] = name

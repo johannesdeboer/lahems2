@@ -100,7 +100,7 @@ def quarter_hours(rows: object, now: datetime, sign: int) -> tuple[str, list[dic
     return ("Available" if result else "No fully covered quarters"), result
 
 
-def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: datetime) -> dict:
+def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: datetime, meter=None) -> dict:
     """Report measured flows and constraints without dispatching any asset."""
     settings = profile.get(SETTINGS, {})
 
@@ -116,7 +116,8 @@ def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: d
         return value if value is not None and 0 <= value <= 100 else None
 
     ev_sign = -1 if settings.get("ev_positive_discharge") else 1
-    grid = measured(role("grid_meter"), -1 if settings.get("grid_positive_export") else 1)
+    grid = (meter["grid_w"] if meter is not None
+            else measured(role("grid_meter"), -1 if settings.get("grid_positive_export") else 1))
     ev = measured(role("ev_power"), ev_sign)
     pv = [
         measured(reading) for label, reading in readings.items()
@@ -161,7 +162,9 @@ def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: d
         "pv_w": numeric_value(sum(pv)) if pv and all(value is not None and value >= 0 for value in pv) else None,
         "ev_w": ev,
         "batteries": batteries,
-        "phase_measurements": phase_measurements(readings, settings.get("phase_power_positive_export", False)),
+        "phase_measurements": (meter["phase_measurements"] if meter is not None
+                               else phase_measurements(readings, settings.get("phase_power_positive_export", False))),
+        **({"grid_meter_status": meter["grid_meter_status"]} if meter is not None else {}),
         "unallocated_load_w": residual,
         "import_limit_w": settings.get("import_limit_w"),
         "export_limit_w": settings.get("export_limit_w"),

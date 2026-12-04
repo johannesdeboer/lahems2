@@ -186,6 +186,7 @@
           "pellet_stove": "Pellet stove",
           "grid": "Grid & tariffs",
           "phase_meters": "Phase meters",
+          "backup_meter": "Backup P1 meter",
           "solar": "Solar",
           "ev_source": "EV",
           "batteries": "Home batteries",
@@ -270,6 +271,31 @@
           "phase_l3_export": "L3 export power (W or kW)",
           "phase_power_positive_export": "Positive signed power means export",
           "phase_meter_max_age_minutes": "Live reading freshness limit (minutes)"
+        }
+      },
+      "backup_meter": {
+        "title": "Backup P1 meter",
+        "description": "Choose a separate source measuring the same grid connection. Configure the primary total power in Grid & tariffs and its phase sources in Phase meters. Include equivalent phase readings on the backup to keep phase monitoring available during failover. Leave all backup entities blank to disable failover.",
+        "data": {
+          "backup_grid_meter": "Backup total net grid power (W or kW)",
+          "backup_phase_l1_current": "Backup L1 current (A or mA)",
+          "backup_phase_l1_power": "Backup L1 signed net power (W or kW)",
+          "backup_phase_l1_import": "Backup L1 import power (W or kW)",
+          "backup_phase_l1_export": "Backup L1 export power (W or kW)",
+          "backup_phase_l2_current": "Backup L2 current (A or mA)",
+          "backup_phase_l2_power": "Backup L2 signed net power (W or kW)",
+          "backup_phase_l2_import": "Backup L2 import power (W or kW)",
+          "backup_phase_l2_export": "Backup L2 export power (W or kW)",
+          "backup_phase_l3_current": "Backup L3 current (A or mA)",
+          "backup_phase_l3_power": "Backup L3 signed net power (W or kW)",
+          "backup_phase_l3_import": "Backup L3 import power (W or kW)",
+          "backup_phase_l3_export": "Backup L3 export power (W or kW)",
+          "backup_grid_positive_export": "Positive backup total power means export",
+          "backup_phase_positive_export": "Positive backup phase power means export",
+          "meter_recovery_seconds": "Primary recovery delay (seconds)"
+        },
+        "data_description": {
+          "meter_recovery_seconds": "The primary must report valid values continuously for this period and supply a newer complete sample before LAHEMS2 switches back."
         }
       },
       "solar": {
@@ -360,6 +386,7 @@
       "duplicate_battery": "This source is already linked to another battery.",
       "duplicate_phase_meter": "Use a different entity for each phase measurement.",
       "phase_meter_conflict": "Choose signed net power or the import and export pair for this phase.",
+      "shared_meter_source": "Choose separate entities for the primary and backup meter.",
       "storage_used_for_ev": "This source is already used by the EV. Choose another source.",
       "storage_used_for_battery": "This EV source is configured as a home battery. Remove that battery from Home batteries before saving the EV."
     },

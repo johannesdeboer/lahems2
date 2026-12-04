@@ -38,7 +38,7 @@ Start the same setup wizard from **Add integration**.
    one published rate applies to both. Set the **Tariff freshness limit** to match
    how often the price entities report. You can also add
    an external EV power source and schedule. For each battery, specify its
-   power sign convention and the controller that owns its setpoints.
+   power sign convention.
 4. Review the selected entities, readings and availability, then save.
 
 ### Edit one section or reuse Home Assistant Energy
@@ -155,11 +155,13 @@ For each phase, choose **Net power**, **Consumed and produced power**, or
 optional current field.
 Review the suggested entities and fill or correct any field. Continue without a
 device to edit your current selections manually. Each phase supports current in
-A or mA, signed power in W or kW, or an import and export pair. The review step
-shows each reading, unit, status, and last report. **Check for new reports** watches
-for up to five seconds before presenting the latest statuses. Save to apply the
-selections. **Home batteries** and **Data Status** continue to monitor the saved
-sources.
+A or mA, signed power in W or kW, or an import and export pair. **Check readings**
+opens a Home Assistant panel with live values and the age of the last report.
+When the browser blocks the automatic tab, use the button in the Configure
+dialog to open it. **Continue** becomes available when each selected sensor
+reports a fresh value, including zero. Enable **Continue without all fresh
+readings** for a sensor that only reports when import or export resumes.
+Return to the original Configure tab to confirm the result.
 
 ### Backup P1 meter
 
@@ -175,7 +177,9 @@ valid throughout the recovery delay. A partial profile can supply total power
 for monitoring. Phase values are published together from the selected profile
 when it is complete. If both total readings are unavailable, live grid power is
 unknown. The battery dashboard and Data Status show the active source and
-its health. This monitoring runs in Shadow Mode.
+its health. The LAHEMS2 device list also includes **Primary P1 meter** and
+**Backup P1 meter** for the configured sources, with measurement entities and
+status for each. This monitoring runs in Shadow Mode.
 
 With no phase forecast source, the planner allows for all household demand or
 all PV generation landing on any single phase. To use a tighter envelope,

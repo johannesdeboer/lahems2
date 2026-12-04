@@ -1,6 +1,5 @@
 """English setup and options flows for the single heating zone."""
 
-from asyncio import sleep
 from copy import deepcopy
 from dataclasses import replace
 from html import escape
@@ -10,6 +9,7 @@ import probatio as vol
 from homeassistant import config_entries
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.helpers.http import current_request
 from homeassistant.util.dt import utcnow
 
 from .const import (
@@ -47,6 +47,7 @@ from .const import (
 )
 from .energy import timestamp
 from .inputs import Inputs, matches_role
+from .meter_review import PANEL_PATH, reviews
 from .model import numeric_value
 from .sources import Sources
 from .thermal import COMFORT_TOLERANCE, DEFAULT_TOLERANCE, HEAT_SHIFT
@@ -144,13 +145,28 @@ class _Wizard:
     def _describe_reading(self, key, role, entity_id):
         reading = self._inputs.reading(key, role, self._inputs.bind(entity_id))
         detail = " ".join(str(part) for part in (reading["reading"], reading["unit"]) if part is not None)
-        return f"{entity_id} ({detail or reading['status']})"
+        name = reading.get("entity_name")
+        source = f"{name} · {entity_id}" if name and name != entity_id else entity_id
+        return f"{source} ({detail or reading['status']})"
 
-    def _suggestion_preview(self, roles):
-        return "\n".join(
-            f"- **{role.label}** · {escape(self._describe_reading(key, role, self._suggestions[key]))}"
-            for key, role in roles.items() if key in self._suggestions
+    @staticmethod
+    def _suggestion_block(lines):
+        return (
+            "> **Automatically suggested**\n>\n"
+            "> Check the matches below before applying them.\n>\n"
+            + "\n".join(f"> - {line}" for line in lines)
+            if lines else ""
         )
+
+    def _suggestion_preview(self, roles, suggestions):
+        lines = []
+        for key, role in roles.items():
+            if key not in suggestions:
+                continue
+            sources = suggestions[key] if isinstance(suggestions[key], list) else [suggestions[key]]
+            descriptions = [escape(self._describe_reading(key, role, source)) for source in sources]
+            lines.extend(f"**{role.label}** · {description}" for description in descriptions)
+        return self._suggestion_block(lines)
 
     def _validate_bindings(
         self, roles: dict[str, Role], values: dict, previous: dict
@@ -222,7 +238,9 @@ class _Wizard:
             errors,
             {
                 "area": escape(self._inputs.area_name(area_id)),
-                "suggestions": ", ".join(f"`{entity_id}`" for entity_id in entity_ids[:5]),
+                "suggestions": self._suggestion_preview(
+                    {PRIMARY: roles[PRIMARY]}, {PRIMARY: entity_ids[:5]},
+                ),
             },
         )
 
@@ -273,14 +291,15 @@ class _Wizard:
                     return self._finish()
                 return await self.async_step_energy()
         values = self._saved_values(HEAT_ROLES) | self._previous.get(SETTINGS, {})
+        suggestions = self._suggestions.copy()
         if not self._previous:
             thermostats = self._inputs.candidates(HEAT_ROLES["thermostat"])
             if len(thermostats) == 1:
-                values["thermostat"] = thermostats[0].entity_id
-        values.update(self._suggestions)
+                suggestions["thermostat"] = thermostats[0].entity_id
+        values.update(suggestions)
         return self._form(
             "heat", fields, user_input if user_input is not None else values, errors,
-            {"suggestions": self._suggestion_preview(HEAT_ROLES)},
+            {"suggestions": self._suggestion_preview(HEAT_ROLES, suggestions)},
         )
 
     async def async_step_energy(self, user_input=None):
@@ -317,10 +336,14 @@ class _Wizard:
                 return await self.async_step_review()
         if self._sources is None:
             self._sources = await Sources.load(self._inputs)
-        values = self._inputs.energy_suggestions() | self._sources.defaults()
+        suggestions = self._inputs.energy_suggestions() | self._sources.defaults()
+        values = suggestions.copy()
         previous_settings = self._previous.get(SETTINGS, {})
         values.update({key: previous_settings[key] for key in (*limits, *signs) if key in previous_settings})
-        return self._form("energy", fields, user_input if user_input is not None else values, errors)
+        return self._form(
+            "energy", fields, user_input if user_input is not None else values, errors,
+            {"suggestions": self._suggestion_preview(ENERGY_ROLES, suggestions)},
+        )
 
     async def async_step_battery(self, user_input=None):
         existing = self._battery_index < len(self._saved_batteries)
@@ -333,7 +356,6 @@ class _Wizard:
             vol.Optional("power_sign"): selector.SelectSelector({
                 "options": ["positive_charge", "positive_discharge"], "translation_key": "power_sign",
             }),
-            vol.Optional("controller"): selector.TextSelector(),
             vol.Optional("phase"): self._choice({"unset": "Not confirmed", **PHASES}),
         }
         if not self._section_mode:
@@ -349,9 +371,8 @@ class _Wizard:
                     value = numeric_value(user_input.get(key))
                     if value is None or value < minimum or (key == "reserve" and value > 100):
                         errors[key] = "invalid_number"
-                for key in ("power_sign", "controller"):
-                    if not user_input.get(key, "").strip():
-                        errors[key] = "required_setting"
+                if not user_input.get("power_sign"):
+                    errors["power_sign"] = "required_setting"
                 if "battery_power" in bindings:
                     power = self._inputs.entity_id(bindings["battery_power"])
                     ev = self._profile[BINDINGS].get("ev_power")
@@ -369,7 +390,6 @@ class _Wizard:
                         BINDINGS: bindings,
                         **{key: user_input[key] for key in minimums},
                         "power_sign": user_input["power_sign"],
-                        "controller": user_input["controller"].strip(),
                         "phase": user_input.get("phase", previous.get("phase", "unset")),
                     }
                     if self._section_mode and existing:
@@ -391,7 +411,8 @@ class _Wizard:
         values.update(self._suggestions)
         return self._form(
             "battery", fields, user_input if user_input is not None else values,
-            errors, {"number": str(self._battery_index + 1), "suggestions": self._suggestion_preview(BATTERY_ROLES)},
+            errors, {"number": str(self._battery_index + 1),
+                     "suggestions": self._suggestion_preview(BATTERY_ROLES, self._suggestions)},
         )
 
     async def async_step_review(self, user_input=None):
@@ -447,7 +468,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         self._sources = await Sources.load(self._inputs)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["energy_import", "area", "heating_source", "pellet_stove", "grid", "phase_meter_device", "backup_meter_device",
+            menu_options=["energy_import", "area", "heating_source", "pellet_source", "grid", "phase_meter_device", "backup_meter_device",
                           "solar", "ev_source", "batteries", "shadow_planning"],
         )
 
@@ -517,7 +538,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             )
         return self._form(
             "energy_import", fields, user_input, errors,
-            {"changes": "\n".join(lines) or "No new compatible grid, tariff or solar sources."},
+            {"changes": self._suggestion_block(lines) or "No new compatible grid, tariff or solar sources."},
         )
 
     async def async_step_heating_source(self, user_input=None):
@@ -608,6 +629,10 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                     self._meter_draft = (step, roles, settings, bindings, values)
                     self._meter_check_started = utcnow()
                     self._meter_form_values = user_input
+                    request = current_request.get()
+                    origin = request.url.origin() if request else ""
+                    self._meter_review_url = f"{origin}/{PANEL_PATH}#{self.flow_id}"
+                    reviews(self.hass)[self.flow_id] = self
                     return self._meter_review()
                 self._replace_bindings(roles, bindings)
                 self._replace_settings(settings, values)
@@ -625,7 +650,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         return self._form(
             step, _role_fields(roles) | fields,
             user_input if user_input is not None else defaults, errors,
-            {"suggestions": self._suggestion_preview(roles)} if suggestions else {"suggestions": ""},
+            {"suggestions": self._suggestion_preview(roles, suggestions or {})},
         )
 
     async def async_step_grid(self, user_input=None):
@@ -636,10 +661,17 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             vol.Optional("export_limit_w"): _number(0),
             **{vol.Optional(key): _number(0) for key in PHASE_LIMITS},
         }
-        return self._edit_section("grid", GRID_ROLES | PHASE_ROLES, GRID_SETTINGS, fields, user_input)
+        return self._edit_section(
+            "grid", GRID_ROLES | PHASE_ROLES, GRID_SETTINGS, fields, user_input,
+            self._new_energy_matches(GRID_ROLES),
+        )
 
     async def async_step_solar(self, user_input=None):
-        return self._edit_section("solar", SOLAR_ROLES, (), {}, user_input)
+        return self._edit_section("solar", SOLAR_ROLES, (), {}, user_input, self._new_energy_matches(SOLAR_ROLES))
+
+    def _new_energy_matches(self, roles):
+        bound = self._previous.get(BINDINGS, {})
+        return {key: value for key, value in self._sources.defaults().items() if key in roles and key not in bound}
 
     async def async_step_phase_meter_device(self, user_input=None):
         return await self._meter_device("phase_meter_device", user_input, backup=False)
@@ -734,53 +766,54 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             }, user_input, self._suggestions,
         )
 
-    def _meter_readings(self):
-        _, roles, _, bindings, values = self._meter_draft
+    def meter_review_snapshot(self):
+        """Read selected entities, including unchanged values reported again."""
+        step, roles, _, bindings, values = self._meter_draft
         age = values.get(PHASE_METER_MAX_AGE, self._freshness_default(PHASE_METER_MAX_AGE))
+        now = utcnow()
+        readings = []
         for key, binding in bindings.items():
-            role = roles[key]
-            row = self._inputs.reading(key, role, binding, max_age_minutes=age)
+            row = self._inputs.reading(key, roles[key], binding, max_age_minutes=age)
             stamp = timestamp(row.get("last_reported"))
-            received = bool(row["usable"] and stamp and stamp >= self._meter_check_started)
-            yield role, row, received
+            phase_key = key.removeprefix("backup_").removeprefix("phase_")
+            phase, _, group = phase_key.partition("_")
+            readings.append({
+                **row,
+                "phase": PHASE_LABELS.get(phase, "All"),
+                "group": group if phase in PHASE_LABELS else "total",
+                "age_seconds": max(0, int((now - stamp).total_seconds())) if stamp else None,
+                "received": bool(row["usable"] and stamp and stamp >= self._meter_check_started),
+            })
+        return {
+            "meter": "Backup P1 meter" if step == "backup_meter" else "Primary P1 meter",
+            "readings": readings,
+            "ready": all(row["received"] for row in readings),
+        }
 
     def _meter_review(self):
-        lines = []
-        for role, row, received in self._meter_readings():
-            reading = " ".join(str(part) for part in (row["reading"], row["unit"]) if part is not None)
-            report = row.get("last_reported")
-            status = row["status"]
-            if row["usable"]:
-                status = (
-                    "New report received" if received
-                    else "Reading available · waiting for a new report"
-                )
-            detail = " · ".join(part for part in (reading, status, report) if part)
-            lines.append(f"- **{role.label}** · `{row['entity_id']}` · {escape(detail)}")
-        return self._form("meter_review", {
-            vol.Required("action", default="refresh"): self._choice({
-                "refresh": "Check for new reports (up to 5 seconds)", "edit": "Edit sensor selection",
-                "modes": "Change phase measurement types", "save": "Save settings",
-            }),
-        }, placeholders={"readings": "\n".join(lines) or "No backup sensors selected."})
+        return self.async_external_step(step_id="meter_review", url=self._meter_review_url)
 
     async def async_step_meter_review(self, user_input=None):
-        action = (user_input or {}).get("action")
-        step, roles, settings, bindings, values = self._meter_draft
+        requested = user_input or {}
+        action = requested.get("action")
+        if action in ("edit", "modes") or (
+            action == "save"
+            and (requested.get("override") is True or self.meter_review_snapshot()["ready"])
+        ):
+            self._meter_review_action = action
+            return self.async_external_step_done(next_step_id="meter_review_done")
+        return self._meter_review()
+
+    async def async_step_meter_review_done(self, user_input=None):
+        action = self._meter_review_action
+        step, _, settings, bindings, values = self._meter_draft
         if action == "edit":
             return await (self.async_step_backup_meter() if step == "backup_meter" else self.async_step_phase_meters())
         if action == "modes":
             return await self.async_step_meter_power_modes()
-        if action == "save":
-            self._replace_bindings(self._meter_roles(), bindings)
-            self._replace_settings(settings, values)
-            return self._finish()
-        if action == "refresh":
-            for _ in range(10):
-                if all(received for _, _, received in self._meter_readings()):
-                    break
-                await sleep(0.5)
-        return self._meter_review()
+        self._replace_bindings(self._meter_roles(), bindings)
+        self._replace_settings(settings, values)
+        return self._finish()
 
     async def async_step_shadow_planning(self, user_input=None):
         return self._edit_section("shadow_planning", PLAN_ROLES, ("planning_efficiency_percent", HEAT_SHIFT, COMFORT_TOLERANCE, *WOOD_NUMBERS), {
@@ -790,6 +823,23 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             **{vol.Optional(key): _number(minimum) for key, minimum in WOOD_NUMBERS.items()},
         }, user_input)
 
+    async def async_step_pellet_source(self, user_input=None):
+        errors = {}
+        if user_input is not None:
+            device = user_input.get("device")
+            if device and not self._inputs.devices.async_get(device):
+                errors["device"] = "invalid_source"
+            else:
+                # Only propose a relay or room readings from the explicitly chosen device.
+                roles = (RELAY, "pellet_room_temperatures", "pellet_room_thermostats")
+                matches = self._sources.device_defaults(device, roles)
+                self._suggestions = {
+                    key: [entity_id] if key in PELLET_ROLES and PELLET_ROLES[key].multiple else entity_id
+                    for key, entity_id in matches.items()
+                }
+                return await self.async_step_pellet_stove()
+        return self._form("pellet_source", {vol.Optional("device"): selector.DeviceSelector()}, user_input, errors)
+
     async def async_step_pellet_stove(self, user_input=None):
         fields = {
             vol.Optional("pellet_enabled", default=True): selector.BooleanSelector(),
@@ -798,7 +848,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         }
         return self._edit_section(
             "pellet_stove", PELLET_ROLES | {RELAY: HEAT_ROLES[RELAY]},
-            ("pellet_enabled", "pellet_serves_forecast_load", *PELLET_NUMBERS), fields, user_input,
+            ("pellet_enabled", "pellet_serves_forecast_load", *PELLET_NUMBERS), fields, user_input, self._suggestions,
         )
 
     async def async_step_ev_source(self, user_input=None):

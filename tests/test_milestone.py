@@ -15,6 +15,7 @@ from custom_components.lahems2.const import (
     BACKUP, BATTERIES, BINDINGS, DOMAIN, MODE, PRIMARY, RELAY, SETTINGS, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
 from custom_components.lahems2.inputs import Inputs
+from custom_components.lahems2.meter_review import reviews
 from custom_components.lahems2.thermal import HEAT_SHIFT, ThermalModel
 
 THERMOSTAT = "climate.heat_pump"
@@ -79,6 +80,14 @@ async def choose(manager, entry, section):
     return await manager.async_configure(result["flow_id"], {"next_step_id": section})
 
 
+async def finish_meter_review(manager, result, action, *, override=False):
+    """Advance the review panel, then return to the native Configure dialog."""
+    assert result["type"] == FlowResultType.EXTERNAL_STEP
+    result = await manager.async_configure(result["flow_id"], {"action": action, "override": override})
+    assert result["type"] == FlowResultType.EXTERNAL_STEP_DONE
+    return await manager.async_configure(result["flow_id"])
+
+
 def status(hass, entry):
     """Access the diagnostic sensor through its registered identity."""
     entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_data_status")
@@ -122,7 +131,7 @@ async def test_setup_and_edit_in_shadow_mode(hass, household, with_relay):
             result = await submit(setup, result, "battery", {
                 "battery_power": "sensor.battery_power", "battery_soc": "sensor.battery_state_of_charge",
                 "capacity": 5, "charge_limit": 1500, "discharge_limit": 1000, "reserve": 20,
-                "power_sign": "positive_charge", "controller": "Synthetic battery controller",
+                "power_sign": "positive_charge",
             })
         else:
             result = await submit(setup, result, "energy", {"grid_meter": GRID})
@@ -145,7 +154,9 @@ async def test_setup_and_edit_in_shadow_mode(hass, household, with_relay):
         options = hass.config_entries.options
         result = await choose(options, entry, "area")
         result = await submit(options, result, "area", {"area": bedroom.id})
-        assert result["description_placeholders"]["suggestions"] == f"`{backup}`"
+        suggested = result["description_placeholders"]["suggestions"]
+        assert suggested.startswith("> **Automatically suggested**")
+        assert backup in suggested and indoor not in suggested
         result = await submit(options, result, "area_temperatures", {PRIMARY: backup})
         result = await submit(options, result, "temperatures", {PRIMARY: UNASSIGNED, TEMPERATURE_MAX_AGE: 8})
         assert result["type"] == FlowResultType.CREATE_ENTRY
@@ -252,7 +263,7 @@ async def test_storage_source_can_only_be_used_once(hass, household):
         BATTERIES: [{
             BINDINGS: {"battery_power": inputs.bind(normalized_power), "battery_soc": inputs.bind("sensor.battery_state_of_charge")},
             "capacity": 5, "charge_limit": 1500, "discharge_limit": 1000, "reserve": 20,
-            "power_sign": "positive_discharge", "controller": "External controller",
+            "power_sign": "positive_discharge",
         }],
     })
     entry.add_to_hass(hass)
@@ -260,6 +271,7 @@ async def test_storage_source_can_only_be_used_once(hass, household):
     with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data=prefs)):
         result = await choose(manager, entry, "ev_source")
         result = await submit(manager, result, "ev_source", {"use_v2g": True, "energy_storage": identity})
+        assert result["description_placeholders"]["suggestions"].startswith("> **Automatically suggested**")
         defaults = {key.schema: key.description.get("suggested_value") for key in result["data_schema"].schema if key.description}
         assert defaults["ev_power"] == ev_power
         assert defaults["ev_schedule"] == schedule
@@ -311,7 +323,7 @@ async def test_shadow_plan_reads_live_sources_and_stops_at_missing_quarter(hass,
         BATTERIES: [{
             BINDINGS: {"battery_power": inputs.bind("sensor.battery_power"), "battery_soc": inputs.bind("sensor.battery_state_of_charge")},
             "capacity": 5, "charge_limit": 2000, "discharge_limit": 2000, "reserve": 5,
-            "power_sign": "positive_charge", "controller": "Test controller",
+            "power_sign": "positive_charge",
         }],
     })
     entry.add_to_hass(hass)
@@ -397,7 +409,8 @@ async def test_pellet_stove_monitors_multiple_room_sources_without_switch(hass, 
     })
     entry.add_to_hass(hass)
     manager = hass.config_entries.options
-    result = await choose(manager, entry, "pellet_stove")
+    result = await choose(manager, entry, "pellet_source")
+    result = await submit(manager, result, "pellet_source", {})
     result = await submit(manager, result, "pellet_stove", {
         "pellet_enabled": True, "pellet_room_temperatures": [UNASSIGNED, household[1]["living_room_air"]],
         "pellet_room_thermostats": [THERMOSTAT], "pellet_stock": stock, "pellet_hopper_capacity_kg": 12,
@@ -516,7 +529,10 @@ async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, hous
             "phase_l1_export": "sensor.provider_b_out",
             "phase_meter_max_age_minutes": 1,
         })
-        result = await submit(manager, result, "meter_review", {"action": "save"})
+        for entity_id in (GRID, "sensor.provider_b_in", "sensor.provider_b_out"):
+            state = hass.states.get(entity_id)
+            hass.states.async_set(entity_id, state.state, state.attributes)
+        result = await finish_meter_review(manager, result, "save")
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert entry.options[BINDINGS]["grid_meter"] == grid_binding
     assert "phase_l1_power" not in entry.options[BINDINGS]
@@ -547,13 +563,26 @@ async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass
             "backup_grid_meter": "sensor.backup_grid", "backup_grid_positive_export": True,
             "meter_recovery_seconds": 30,
         })
-        result = await submit(manager, result, "meter_review", {"action": "save"})
+        blocked = await manager.async_configure(result["flow_id"], {"action": "save"})
+        assert blocked["type"] == FlowResultType.EXTERNAL_STEP
+        assert not entry.options
+        result = await finish_meter_review(manager, result, "save", override=True)
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert entry.options[BINDINGS]["grid_meter"] == primary
     energy = inputs.snapshot(entry.options)["energy"]
     assert energy["grid_w"] == 1200
     assert energy["grid_meter_status"]["source"] == "backup"
     await hass.async_block_till_done()
+    devices = dr.async_get(hass)
+    registry = er.async_get(hass)
+    for group, source, name in (
+        ("grid", "primary", "Primary P1 meter"),
+        ("backup_grid", "backup", "Backup P1 meter"),
+    ):
+        device = devices.async_get_device_by_identifier((DOMAIN, f"{entry.entry_id}_{group}"), entry.entry_id)
+        assert device.name == name
+        status_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_p1_status_{source}")
+        assert registry.async_get(status_id).device_id == device.id
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -594,6 +623,7 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
         result = await submit(manager, result, "meter_power_modes", {})
         suggested = {key.schema: key.description.get("suggested_value")
                      for key in result["data_schema"].schema if key.description}
+        assert result["description_placeholders"]["suggestions"].startswith("> **Automatically suggested**")
         assert suggested["grid_meter"] == sources["total"][0]
         assert suggested["phase_l1_current"] == sources["current"][0]
         assert suggested["phase_l2_import"] == sources["import"][0]
@@ -606,12 +636,15 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
         })
         assert result["step_id"] == "meter_review"
         assert not entry.options
-        assert "waiting for a new report" in result["description_placeholders"]["readings"]
+        flow = reviews(hass)[result["flow_id"]]
+        assert not flow.meter_review_snapshot()["ready"]
         for key in ("total", "current", "import", "export"):
             hass.states.async_set(*sources[key])
-        result = await submit(manager, result, "meter_review", {"action": "refresh"})
-        assert result["description_placeholders"]["readings"].count("New report received") == 4
-        result = await submit(manager, result, "meter_review", {"action": "modes"})
+        snapshot = flow.meter_review_snapshot()
+        assert snapshot["ready"]
+        produced = next(row for row in snapshot["readings"] if row["group"] == "export")
+        assert produced["received"] and produced["reading"] == "0" and produced["age_seconds"] == 0
+        result = await finish_meter_review(manager, result, "modes")
         result = await submit(manager, result, "meter_power_modes", {"l2": "net"})
         fields = {key.schema for key in result["data_schema"].schema}
         assert "phase_l2_power" in fields

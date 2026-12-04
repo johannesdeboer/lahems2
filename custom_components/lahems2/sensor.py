@@ -33,6 +33,10 @@ from .thermal import COMFORT_TOLERANCE, DEFAULT_TOLERANCE, HEAT_SHIFT, celsius
 from .thermal_history import async_fit_from_history
 
 _LOGGER = logging.getLogger(__name__)
+_P1_DEVICES = {
+    "grid": ("grid_meter", "primary", "Primary P1 meter"),
+    "backup_grid": ("backup_grid_meter", "backup", "Backup P1 meter"),
+}
 _INPUT_GROUPS = {
     **dict.fromkeys(ZONE_ROLES, ("temperatures", "Temperature monitoring")),
     **dict.fromkeys(HEAT_ROLES, ("heat_pump", "Heat pump")),
@@ -40,7 +44,7 @@ _INPUT_GROUPS = {
     **dict.fromkeys(PLAN_ROLES, ("forecasts", "Planning forecasts")),
     **dict.fromkeys(("grid_meter", "import_price", "export_price", *PHASE_ROLES, *PHASE_METER_ROLES),
                     ("grid", "Electricity grid")),
-    **dict.fromkeys(BACKUP_METER_ROLES, ("backup_grid", "Backup grid meter")),
+    **dict.fromkeys(BACKUP_METER_ROLES, ("backup_grid", "Backup P1 meter")),
     **dict.fromkeys(("pv_power", "solar_forecast"), ("solar", "Solar")),
     **dict.fromkeys(("ev_power", "ev_connected", "ev_soc", "ev_departure", "ev_schedule"), ("ev", "Electric vehicle")),
 }
@@ -60,6 +64,13 @@ async def async_setup_entry(
     ]
     if coordinator.profile.get(SETTINGS, {}).get("pellet_enabled"):
         entities.append(PelletStove(coordinator, entry))
+    bindings = coordinator.profile.get(BINDINGS, {})
+    meters = {}
+    for group, (key, source, name) in _P1_DEVICES.items():
+        if bindings.get(key):
+            meter = P1MeterStatus(coordinator, entry, group, key, source, name)
+            meters[meter.unique_id] = meter
+    entities.extend(meters.values())
     inputs = {}
     battery_names = coordinator._inputs.battery_names(coordinator.profile.get(BATTERIES, []))
     for key, label, role, binding, battery_index in input_bindings(coordinator.profile):
@@ -67,6 +78,8 @@ async def async_setup_entry(
             continue
         if battery_index is None:
             group, name = _INPUT_GROUPS[key]
+            if group in _P1_DEVICES and bindings.get(_P1_DEVICES[group][0]):
+                name = _P1_DEVICES[group][2]
         else:
             battery = coordinator.profile[BATTERIES][battery_index - 1]
             power = battery[BINDINGS].get("battery_power") or binding
@@ -82,8 +95,9 @@ async def async_setup_entry(
     for registered in er.async_entries_for_config_entry(registry, entry.entry_id):
         if (
             registered.platform == DOMAIN
-            and registered.unique_id.startswith(prefix)
+            and registered.unique_id.startswith((prefix, f"{entry.entry_id}_p1_status_"))
             and registered.unique_id not in inputs
+            and registered.unique_id not in meters
         ):
             registry.async_remove(registered.entity_id)
             if registered.device_id:
@@ -355,6 +369,43 @@ class DataStatus(SnapshotSensor):
             "active_indoor_temperature": snapshot["active_indoor_temperature"],
             "active_indoor_source": snapshot["active_indoor_source"],
         }
+
+
+class P1MeterStatus(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
+    """Show an individual meter's source and role in failover."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "p1_status"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:meter-electric-outline"
+    _unrecorded_attributes = frozenset({"last_reported"})
+
+    def __init__(self, coordinator, entry, group, key, source, name):
+        super().__init__(coordinator)
+        self._role_label = ROLES[key].label
+        self._source = source
+        self._attr_device_info = _device_info(entry, group, name)
+        self._attr_unique_id = f"{entry.entry_id}_p1_status_{source}"
+        self._attr_suggested_object_id = f"lahems2_{source}_p1_status"
+
+    @property
+    def native_value(self) -> str:
+        snapshot = self.coordinator.data["snapshot"]
+        row = snapshot["roles"][self._role_label]
+        status = snapshot["energy"].get("grid_meter_status", {})
+        quality = status.get(f"{self._source}_quality")
+        if quality == "shared_sources":
+            return "Shared sources"
+        if not row["usable"]:
+            return row["status"]
+        if status and status["source"] != self._source:
+            return "Standby" if quality == "complete" else "Phase readings incomplete"
+        return "Active · total power only" if quality == "total_only" else "Active"
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        row = self.coordinator.data["snapshot"]["roles"][self._role_label]
+        return {"source_entity_id": row["entity_id"], "last_reported": row.get("last_reported")}
 
 
 class ConfiguredInput(CoordinatorEntity[SnapshotCoordinator], SensorEntity):

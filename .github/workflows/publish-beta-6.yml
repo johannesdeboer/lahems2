@@ -1,0 +1,16 @@
+name: Publish LAHEMS2 0.3.7-beta.6
+on:
+  push:
+    branches:
+      - release/0.3.7-beta.6
+permissions:
+  contents: write
+jobs:
+  prerelease:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the tested main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v0.3.7-beta.6 --repo johannesdeboer/lahems2 --target 9e5bdc3806681e3cd586c948d2af6164b24d4b5e --prerelease --title "LAHEMS2 v0.3.7-beta.6" --notes "Test release with the combined battery dashboard, phase-aware planning, backup P1 failover and the P1 device setup wizard."

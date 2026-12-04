@@ -4,6 +4,9 @@ const QUARTER = HOUR / 4;
 const ECO_MODE = "input_select.ecoflow_stream_mode";
 const ECO_FORECAST = "input_text.ecoflow_stream_profit_forecast";
 const ECO_AUTOMATION = "automation.ecoflow_stream_apply_selected_mode";
+const ECO_SOC = "sensor.ecoflow_stream_system_s2_system_soc";
+const ECO_POWER = "sensor.ecoflow_stream_system_s2_system_battery_power";
+const ECO_STATUS = "sensor.ecoflow_stream_system_ecoflow_stream_status";
 const PRICES = "sensor.consumption_prices";
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -100,12 +103,16 @@ class Lahems2BatteryPanel extends HTMLElement {
     const balance = hass.states[this.balanceId] ??
       Object.values(hass.states).find(entity => entity.attributes.lahems2_view === "energy_balance");
     this.balanceId = balance?.entity_id;
-    const watched = [balance, ...[ECO_MODE, ECO_AUTOMATION, ECO_FORECAST, PRICES].map(id => hass.states[id])];
+    const watched = [balance, ...[ECO_MODE, ECO_AUTOMATION, ECO_FORECAST, ECO_SOC, ECO_POWER, ECO_STATUS, PRICES]
+      .map(id => hass.states[id])];
     if (watched.some((state, index) => state !== this.watched?.[index]) || !this.watched) {
       this.watched = watched;
       this.render();
     }
-    const ids = [...new Set((balance?.attributes.batteries ?? []).map(battery => battery.soc_entity_id).filter(Boolean))];
+    const ids = [...new Set([
+      ...(balance?.attributes.batteries ?? []).map(battery => battery.soc_entity_id),
+      hass.states[ECO_MODE] && hass.states[ECO_SOC] ? ECO_SOC : null,
+    ].filter(Boolean))];
     if (ids.length && this.isConnected && !this.loading &&
       (ids.join() !== this.historyIds || Date.now() - this.historyAt > 180000)) this.loadHistory(ids);
   }
@@ -151,6 +158,13 @@ class Lahems2BatteryPanel extends HTMLElement {
       return {...battery, index, eco, name: device?.name_by_user ?? device?.name ??
         (eco ? "EcoFlow" : battery.controller || `Battery ${index + 1}`), color: PALETTE[index % PALETTE.length]};
     });
+    if (states[ECO_MODE] && states[ECO_SOC] && !devices.some(device => device.eco)) {
+      devices.push({
+        index: "ecoflow", eco: true, name: "EcoFlow", color: PALETTE[devices.length % PALETTE.length],
+        soc_entity_id: ECO_SOC, soc_percent: soc(states[ECO_SOC].state),
+        own_power: numeric(states[ECO_POWER]?.state), own_status: states[ECO_STATUS]?.state,
+      });
+    }
     if (this.scope !== "all" && !devices.some(device => device.index === this.scope)) this.scope = "all";
     const visible = devices.filter(device => this.scope === "all" || device.index === this.scope);
     this.tabs.replaceChildren(...[["all", "All batteries"], ...devices.map(device => [device.index, device.name])]
@@ -162,13 +176,14 @@ class Lahems2BatteryPanel extends HTMLElement {
       const card = element("div", null, "metric");
       card.style.setProperty("--ink", device.color);
       const power = device.power_w;
-      const flow = power == null ? "Power unavailable" :
+      const flow = device.own_power != null ? [device.own_status, `${format.format(device.own_power)} W`].filter(Boolean).join(" · ") :
+        power == null ? "Power unavailable" :
         `${power > 30 ? "Charging" : power < -30 ? "Discharging" : "Idle"} · ${format.format(Math.abs(power))} W`;
       card.append(element("span", device.name), element("b", device.soc_percent == null ? "SoC unavailable" :
         `${format.format(device.soc_percent)}%`), element("p", flow, "muted"));
       return card;
     }));
-    this.renderControls(states, visible.some(device => device.eco));
+    this.renderControls(states, this.scope === "all" || visible.some(device => device.eco));
     this.renderChart(visible, data, states, Date.now(), clock, format);
   }
 
@@ -276,8 +291,9 @@ class Lahems2BatteryPanel extends HTMLElement {
     const scroll = element("div", null, "scroll");
     scroll.append(chart);
     const note = [
-      devices.length ? scenario?.status || "Waiting for a LAHEMS2 forecast" : "Configure batteries in LAHEMS2 to add them here.",
+      data.batteries?.length ? scenario?.status || "Waiting for a LAHEMS2 forecast" : "Configure batteries in LAHEMS2 to include them in the joint plan.",
       !intervals.length ? scenario?.reason : null,
+      devices.some(device => device.index === "ecoflow") ? "EcoFlow uses its own plan until added in LAHEMS2." : null,
       data.ev_schedule_status ? `EV plan: ${data.ev_schedule_status}` : null,
       this.historyError ? "SoC history unavailable" : null,
     ].filter(Boolean).join(" · ");

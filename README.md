@@ -154,22 +154,6 @@ or kW, or separate import and export power sensors. You can change the
 selections when you replace the meter or integration. The live readings appear
 in **Home batteries** and **Data Status**, with an independent freshness limit.
 
-### Backup P1 meter
-
-Select a reserve source under **Configure → Backup P1 meter**. Choose a net
-power sensor and the equivalent phase readings for the same grid connection.
-The reserve can use another integration, units, and sign convention. Set the
-shared live freshness limit under **Phase meters** and the primary recovery
-delay (30 seconds by default) under **Backup P1 meter**.
-
-LAHEMS2 switches profiles when a required primary reading is unavailable or
-stale. It returns after the primary reports a newer complete sample and stays
-valid throughout the recovery delay. A partial profile can supply total power
-for monitoring. Phase values are published together from the selected profile
-when it is complete. If both total readings are unavailable, live grid power is
-unknown. The battery dashboard and Data Status show the active source and
-its health. This monitoring runs in Shadow Mode.
-
 With no phase forecast source, the planner allows for all household demand or
 all PV generation landing on any single phase. To use a tighter envelope,
 select a phase forecast sensor whose `intervals` attribute contains complete

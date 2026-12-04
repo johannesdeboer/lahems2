@@ -12,17 +12,14 @@ from homeassistant.helpers import selector
 from .const import (
     AREA,
     BACKUP,
-    BACKUP_METER_ROLES,
     BATTERIES,
     BATTERY_ROLES,
     BINDINGS,
-    DEFAULT_METER_RECOVERY_SECONDS,
     DOMAIN,
     ENERGY_ROLES,
     FRESHNESS_DEFAULTS,
     HEAT_ROLES,
     MODE,
-    METER_RECOVERY_SECONDS,
     PELLET_NUMBERS,
     PELLET_ROLES,
     PHASE_LIMITS,
@@ -441,7 +438,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         self._sources = await Sources.load(self._inputs)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["energy_import", "area", "heating_source", "pellet_stove", "grid", "phase_meters", "backup_meter",
+            menu_options=["energy_import", "area", "heating_source", "pellet_stove", "grid", "phase_meters",
                           "solar", "ev_source", "batteries", "shadow_planning"],
         )
 
@@ -544,7 +541,6 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 "export_limit_w": (0, None),
                 **dict.fromkeys(PHASE_LIMITS, (0, None)),
                 PHASE_METER_MAX_AGE: (0.05, None),
-                METER_RECOVERY_SECONDS: (0, None),
                 "ev_required_soc_percent": (0, 100),
                 "planning_efficiency_percent": (1, 100),
                 COMFORT_TOLERANCE: (0.1, 2),
@@ -561,35 +557,19 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 for key in ("import_limit_w", "export_limit_w", *PHASE_LIMITS):
                     if key not in values:
                         errors[key] = "required_setting"
-            if step in {"phase_meters", "backup_meter"}:
+            if step == "phase_meters":
                 seen = set()
                 for key, binding in bindings.items():
                     if (entity_id := self._inputs.entity_id(binding)) in seen:
                         errors[key] = "duplicate_phase_meter"
                     seen.add(entity_id)
-                prefix = "backup_" if step == "backup_meter" else ""
-                if prefix and bindings and "backup_grid_meter" not in bindings:
-                    errors["backup_grid_meter"] = "required_entity"
                 for phase in PHASE_LABELS:
-                    net, imported, exported = (f"{prefix}phase_{phase}_{kind}" for kind in ("power", "import", "export"))
+                    net, imported, exported = (f"phase_{phase}_{kind}" for kind in ("power", "import", "export"))
                     if imported in bindings or exported in bindings:
                         if net in bindings:
                             errors[net] = "phase_meter_conflict"
                         elif imported not in bindings or exported not in bindings:
                             errors[imported if imported not in bindings else exported] = "required_entity"
-            if step in {"grid", "phase_meters", "backup_meter"}:
-                # Check both directions so replacing a primary binding cannot
-                # silently make it share a source with the reserve profile.
-                previous = self._previous.get(BINDINGS, {})
-                combined = {key: value for key, value in previous.items() if key not in roles} | bindings
-                primary_keys = {"grid_meter", *PHASE_METER_ROLES}
-                if "backup_grid_meter" in combined:
-                    opposite = BACKUP_METER_ROLES if step != "backup_meter" else primary_keys
-                    ids = {self._inputs.entity_id(combined[key]) for key in opposite if key in combined}
-                    local = primary_keys if step != "backup_meter" else BACKUP_METER_ROLES
-                    for key in bindings.keys() & local:
-                        if self._inputs.entity_id(bindings[key]) in ids:
-                            errors[key] = "shared_meter_source"
             if step == "ev":
                 ev_binding = bindings.get("ev_power")
                 ev_power = self._inputs.entity_id(ev_binding) if ev_binding else None
@@ -635,16 +615,6 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             "phase_meters", PHASE_METER_ROLES, (PHASE_METER_MAX_AGE, "phase_power_positive_export"), {
                 vol.Required(PHASE_METER_MAX_AGE, default=self._freshness_default(PHASE_METER_MAX_AGE)): _number(0.05),
                 vol.Optional("phase_power_positive_export", default=False): selector.BooleanSelector(),
-            }, user_input,
-        )
-
-    async def async_step_backup_meter(self, user_input=None):
-        return self._edit_section(
-            "backup_meter", BACKUP_METER_ROLES,
-            ("backup_grid_positive_export", "backup_phase_positive_export", METER_RECOVERY_SECONDS), {
-                vol.Optional("backup_grid_positive_export", default=False): selector.BooleanSelector(),
-                vol.Optional("backup_phase_positive_export", default=False): selector.BooleanSelector(),
-                vol.Required(METER_RECOVERY_SECONDS, default=DEFAULT_METER_RECOVERY_SECONDS): _number(0),
             }, user_input,
         )
 

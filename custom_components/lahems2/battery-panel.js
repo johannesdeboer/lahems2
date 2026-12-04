@@ -202,8 +202,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     }));
     this.renderControls(states, this.scope === "all" || visible.some(device => device.eco), format);
     const phases = data.phase_measurements ?? {};
-    const meter = data.grid_meter_status;
-    this.phaseMeters.hidden = !Object.keys(phases).length && !meter;
+    this.phaseMeters.hidden = !Object.keys(phases).length;
     if (!this.phaseMeters.hidden) {
       const live = element("div", null, "group");
       for (const phase of ["l1", "l2", "l3"]) {
@@ -217,21 +216,6 @@ class Lahems2BatteryPanel extends HTMLElement {
         live.append(element("p", `${phase.toUpperCase()} · ${readings.join(" · ") || "Unavailable"}`));
       }
       this.phaseMeters.replaceChildren(element("h2", "Live grid phases"), live);
-      if (meter) {
-        const source = {primary: "Primary P1", backup: "Backup P1"}[meter.source] ?? "Meter unavailable";
-        const total = data.grid_w == null ? "" :
-          `${format.format(Math.abs(data.grid_w))} W ${data.grid_w < 0 ? "export" : "import"}`;
-        const meterClock = new Intl.DateTimeFormat(locale, {
-          hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: hass.config.time_zone,
-        });
-        const reported = meter.last_reported ? `Reported at ${meterClock.format(new Date(meter.last_reported))}` : "";
-        const meterName = hass.states[meter.entity_id]?.attributes?.friendly_name ?? meter.entity_id;
-        const notes = [
-          source, meterName, total, meter.source && !Object.keys(phases).length ? "Total power only" : "",
-          meter.primary_recovering ? "Waiting for stable primary reports" : "", reported,
-        ];
-        this.phaseMeters.append(element("p", notes.filter(Boolean).join(" · "), "muted"));
-      }
     }
     this.renderChart(visible, data, states, Date.now(), clock, format);
   }

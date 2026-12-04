@@ -19,7 +19,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpda
 from homeassistant.util.dt import utcnow
 
 from .const import (
-    AREA, BACKUP_METER_ROLES, BATTERIES, BINDINGS, DOMAIN, FRESHNESS_DEFAULTS, HEAT_ROLES, MODE, PELLET_ROLES,
+    AREA, BATTERIES, BINDINGS, DOMAIN, FRESHNESS_DEFAULTS, HEAT_ROLES, MODE, PELLET_ROLES,
     PHASE_METER_MAX_AGE, PHASE_METER_ROLES, PHASE_ROLES, PLAN_ROLES,
     RELAY, ROLES, SETTINGS, ZONE_ROLES,
 )
@@ -40,7 +40,6 @@ _INPUT_GROUPS = {
     **dict.fromkeys(PLAN_ROLES, ("forecasts", "Planning forecasts")),
     **dict.fromkeys(("grid_meter", "import_price", "export_price", *PHASE_ROLES, *PHASE_METER_ROLES),
                     ("grid", "Electricity grid")),
-    **dict.fromkeys(BACKUP_METER_ROLES, ("backup_grid", "Backup grid meter")),
     **dict.fromkeys(("pv_power", "solar_forecast"), ("solar", "Solar")),
     **dict.fromkeys(("ev_power", "ev_connected", "ev_soc", "ev_departure", "ev_schedule"), ("ev", "Electric vehicle")),
 }
@@ -140,7 +139,7 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         for event in ("entity_registry_updated", "device_registry_updated", "area_registry_updated"):
             self._entry.async_on_unload(self.hass.bus.async_listen(event, self._refresh))
         refresh_seconds = 60
-        if (PHASE_METER_ROLES.keys() | BACKUP_METER_ROLES.keys()) & self.profile.get(BINDINGS, {}).keys():
+        if PHASE_METER_ROLES.keys() & self.profile.get(BINDINGS, {}).keys():
             max_age = self.profile.get(SETTINGS, {}).get(PHASE_METER_MAX_AGE, FRESHNESS_DEFAULTS[PHASE_METER_MAX_AGE])
             refresh_seconds = min(refresh_seconds, max(1, max_age * 20))
         self._entry.async_on_unload(
@@ -351,7 +350,6 @@ class DataStatus(SnapshotSensor):
             "mode": MODE,
             "preferred_area": data["preferred_area"],
             "roles": snapshot["roles"],
-            **({"grid_meter_status": meter} if (meter := snapshot["energy"].get("grid_meter_status")) else {}),
             "active_indoor_temperature": snapshot["active_indoor_temperature"],
             "active_indoor_source": snapshot["active_indoor_source"],
         }

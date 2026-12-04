@@ -515,35 +515,6 @@ async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, hous
     assert inputs.snapshot(entry.options)["energy"]["phase_measurements"] == {
         "l1": {"current_a": None, "net_power_w": -300},
     }
-    await hass.async_block_till_done()
-    assert await hass.config_entries.async_unload(entry.entry_id)
-
-
-async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass, household):
-    inputs = Inputs(hass)
-    hass.states.async_set(GRID, "unavailable", {"unit_of_measurement": "W", "device_class": "power"})
-    hass.states.async_set("sensor.backup_grid", "-1.2", {"unit_of_measurement": "kW"})
-    primary = inputs.bind(GRID)
-    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": primary}, SETTINGS: {}, BATTERIES: []})
-    entry.add_to_hass(hass)
-    manager = hass.config_entries.options
-    with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
-        result = await choose(manager, entry, "backup_meter")
-        result = await submit(manager, result, "backup_meter", {
-            "backup_grid_meter": GRID, "meter_recovery_seconds": 30,
-        })
-        assert result["errors"] == {"backup_grid_meter": "shared_meter_source"}
-        result = await submit(manager, result, "backup_meter", {
-            "backup_grid_meter": "sensor.backup_grid", "backup_grid_positive_export": True,
-            "meter_recovery_seconds": 30,
-        })
-    assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options[BINDINGS]["grid_meter"] == primary
-    energy = inputs.snapshot(entry.options)["energy"]
-    assert energy["grid_w"] == 1200
-    assert energy["grid_meter_status"]["source"] == "backup"
-    await hass.async_block_till_done()
-    assert await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_data_status_and_temperature_fallback(hass, household):

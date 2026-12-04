@@ -282,7 +282,7 @@ class Lahems2Overview extends HTMLElement {
     const list = element("ul");
     for (const [name, reading] of issues) {
       const item = element("li");
-      item.append(element("strong", `${name} · ${reading.status}`));
+      item.append(element("strong", `${reading.display_name ?? name} · ${reading.status}`));
       if (reading.entity_id) {
         const source = reading.entity_name && reading.entity_name !== reading.entity_id
           ? `${reading.entity_name} (${reading.entity_id})` : reading.entity_id;

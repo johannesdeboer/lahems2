@@ -117,6 +117,12 @@ all batteries or a single unit. The filled lines show recorded SoC, the dashed
 lines show planned SoC per battery, and the amber line shows the buy price on a
 separate scale. The chart covers the last five and next nineteen hours.
 
+LAHEMS names each battery device after the source device, for example
+**LAHEMS EcoFlow** or **LAHEMS Sessy Top**. If the source device is unnamed,
+the measured power entity provides the name. Duplicate names are
+disambiguated. New mirror entity IDs include the device name. Existing entity
+IDs and names edited in Home Assistant are preserved.
+
 **Trading**, **Zero grid** and **Baseline** let you preview the joint LAHEMS2
 plan. The planner uses the accepted external EV schedule when the EV is
 connected. Each battery has separate limits, capacity and reserve. When a
@@ -128,6 +134,56 @@ own SoC forecast. EcoFlow can appear in the panel before it is added to the
 joint LAHEMS2 plan. The limits and restart settings open their Home Assistant
 entity dialogs. The mode buttons invoke the existing EcoFlow automation. The LAHEMS2
 strategy buttons select a preview and do not send battery setpoints.
+
+### Grid and phase limits
+
+In **Configure → Grid & tariffs**, set the total import and export limits in W
+and the import and export limits that apply individually to L1, L2 and L3.
+Confirm the wired phase for each battery in **Home batteries** and for the
+charger in **EV**. Select **All three phases (balanced)** only for devices that
+distribute their power evenly across the three phases.
+
+The planner checks each phase and the whole connection in every 15-minute
+interval. When phase limits are enabled, import and export across different
+phases count separately toward their respective whole-home limits. The
+accepted EV schedule takes up headroom on the charger's phase.
+
+Open **Configure → Primary P1 meter** and choose the Home Assistant device.
+LAHEMS2 proposes the total and phase sensors it can identify from names and units.
+Review the suggested entities and fill or correct any field. Continue without a
+device to edit your current selections manually. Each phase supports current in
+A or mA, signed power in W or kW, or an import and export pair. The review step
+shows each reading, unit, status, and last report. **Check for new reports** watches
+for up to five seconds before presenting the latest statuses. Save to apply the
+selections. **Home batteries** and **Data Status** continue to monitor the saved
+sources.
+
+### Backup P1 meter
+
+Select a reserve device under **Configure → Backup P1 meter** and review its net
+power and equivalent phase readings for the same grid connection.
+The reserve can use another integration, units, and sign convention. Set the
+shared live freshness limit under **Primary P1 meter** and the primary recovery
+delay (30 seconds by default) under **Backup P1 meter**.
+
+LAHEMS2 switches profiles when a required primary reading is unavailable or
+stale. It returns after the primary reports a newer complete sample and stays
+valid throughout the recovery delay. A partial profile can supply total power
+for monitoring. Phase values are published together from the selected profile
+when it is complete. If both total readings are unavailable, live grid power is
+unknown. The battery dashboard and Data Status show the active source and
+its health. This monitoring runs in Shadow Mode.
+
+With no phase forecast source, the planner allows for all household demand or
+all PV generation landing on any single phase. To use a tighter envelope,
+select a phase forecast sensor whose `intervals` attribute contains complete
+quarter-hours with `start`, `end`, `l1_w`, `l2_w` and `l3_w`. Those powers
+describe household demand minus PV before EV and home-battery flows. Positive
+values indicate import. A gap in a selected source ends the verified horizon.
+
+These are quarter-hour planning limits in Shadow Mode. Live dispatch will
+also need fresh per-phase current and whole-home measurements, verified
+charger and battery mappings, and a stop response when data becomes stale.
 
 ## Open the LAHEMS2 dashboard
 

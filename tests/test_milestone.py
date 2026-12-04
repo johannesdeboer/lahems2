@@ -455,7 +455,13 @@ async def test_configured_sources_are_read_only_device_entities(hass, household)
         assert readings["Pellet stove", RELAY_ENTITY].state == "off"
         assert float(readings["Pellet stove", indoor].state) == 19.5
         assert readings["Heat pump", THERMOSTAT].attributes["comfort_target"] == 21
-        assert float(readings["Battery 1", "sensor.battery_state_of_charge"].state) == 64
+        battery_name = f"LAHEMS {hass.states.get('sensor.battery_power').name}"
+        mirrored_soc = readings[battery_name, "sensor.battery_state_of_charge"]
+        assert float(mirrored_soc.state) == 64
+        mirrored_entity = registry.async_get(mirrored_soc.entity_id)
+        assert mirrored_entity.entity_id.startswith("sensor.lahems_")
+        devices.async_update_device(mirrored_entity.device_id, name_by_user="My EcoFlow")
+        registry.async_update_entity(mirrored_entity.entity_id, name="Custom SoC")
         assert float(readings["Electric vehicle", "sensor.ev_power"].state) == 800
         relay_mirror = readings["Pellet stove", RELAY_ENTITY].entity_id
         hass.states.async_set(RELAY_ENTITY, "on")
@@ -467,7 +473,140 @@ async def test_configured_sources_are_read_only_device_entities(hass, household)
         await hass.async_block_till_done()
         assert registry.async_get(relay_mirror) is None
         assert registry.async_get(RELAY_ENTITY) is not None
+        assert registry.async_get(mirrored_soc.entity_id).name == "Custom SoC"
+        assert devices.async_get(mirrored_entity.device_id).name_by_user == "My EcoFlow"
         service.assert_not_called()
+
+
+async def test_duplicate_battery_names_are_disambiguated(hass):
+    inputs = Inputs(hass)
+    for source in ("sensor.battery_power_left", "sensor.battery_power_right"):
+        hass.states.async_set(source, 0, {"friendly_name": "Storage"})
+    batteries = [
+        {BINDINGS: {"battery_power": inputs.bind(source)}}
+        for source in ("sensor.battery_power_left", "sensor.battery_power_right")
+    ]
+    assert inputs.battery_names(batteries) == ["LAHEMS Storage · 1", "LAHEMS Storage · 2"]
+
+
+async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, household):
+    inputs = Inputs(hass)
+    hass.states.async_set("sensor.provider_a_net", 500, {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.provider_b_in", 0.3, {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.provider_b_out", 600, {"unit_of_measurement": "W"})
+    grid_binding = inputs.bind(GRID)
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        BINDINGS: {"grid_meter": grid_binding, "phase_l1_power": inputs.bind("sensor.provider_a_net")},
+        SETTINGS: {},
+        BATTERIES: [],
+    })
+    entry.add_to_hass(hass)
+    manager = hass.config_entries.options
+    with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
+        result = await choose(manager, entry, "phase_meter_device")
+        result = await submit(manager, result, "phase_meter_device", {})
+        result = await submit(manager, result, "phase_meters", {
+            "grid_meter": GRID,
+            "phase_l1_import": "sensor.provider_b_in",
+            "phase_l1_export": "sensor.provider_b_out",
+            "phase_meter_max_age_minutes": 1,
+        })
+        result = await submit(manager, result, "meter_review", {"action": "save"})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[BINDINGS]["grid_meter"] == grid_binding
+    assert "phase_l1_power" not in entry.options[BINDINGS]
+    assert inputs.snapshot(entry.options)["energy"]["phase_measurements"] == {
+        "l1": {"current_a": None, "net_power_w": -300},
+    }
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass, household):
+    inputs = Inputs(hass)
+    hass.states.async_set(GRID, "unavailable", {"unit_of_measurement": "W", "device_class": "power"})
+    hass.states.async_set("sensor.backup_grid", "-1.2", {"unit_of_measurement": "kW"})
+    primary = inputs.bind(GRID)
+    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": primary}, SETTINGS: {}, BATTERIES: []})
+    entry.add_to_hass(hass)
+    manager = hass.config_entries.options
+    with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
+        result = await choose(manager, entry, "backup_meter_device")
+        result = await submit(manager, result, "backup_meter_device", {})
+        result = await submit(manager, result, "backup_meter", {
+            "backup_grid_meter": GRID, "meter_recovery_seconds": 30,
+        })
+        assert result["errors"] == {"backup_grid_meter": "shared_meter_source"}
+        result = await submit(manager, result, "backup_meter", {
+            "backup_grid_meter": "sensor.backup_grid", "backup_grid_positive_export": True,
+            "meter_recovery_seconds": 30,
+        })
+        result = await submit(manager, result, "meter_review", {"action": "save"})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[BINDINGS]["grid_meter"] == primary
+    energy = inputs.snapshot(entry.options)["energy"]
+    assert energy["grid_w"] == 1200
+    assert energy["grid_meter_status"]["source"] == "backup"
+    await hass.async_block_till_done()
+    assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(hass, household):
+    demo = MockConfigEntry(domain="demo")
+    demo.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=demo.entry_id, identifiers={("demo", "p1")}, name="P1 device"
+    )
+    registry = er.async_get(hass)
+    sources = {}
+    for key, name, unit, value in (
+        ("total", "p1_total_power", "W", 100),
+        ("current", "p1_current_phase_1", "A", 0),
+        ("import", "p1_power_consumed_phase_2", "W", 50),
+        ("export", "p1_power_produced_phase_2", "W", 0),
+        ("energy", "p1_total_energy", "kWh", 10),
+        ("ambiguous_1", "p1_l3_power", "W", 50),
+        ("ambiguous_2", "p1_phase_3_power", "W", 50),
+    ):
+        source = registry.async_get_or_create(
+            "sensor", "demo", name, suggested_object_id=name, device_id=device.id, config_entry=demo,
+        )
+        attrs = {"unit_of_measurement": unit}
+        if unit == "W":
+            attrs["device_class"] = "power"
+        sources[key] = (source.entity_id, value, attrs)
+        hass.states.async_set(*sources[key])
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        BINDINGS: {"grid_meter": Inputs(hass).bind(GRID)}, SETTINGS: {}, BATTERIES: [],
+    })
+    entry.add_to_hass(hass)
+    manager = hass.config_entries.options
+    with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
+        result = await choose(manager, entry, "phase_meter_device")
+        result = await submit(manager, result, "phase_meter_device", {"device": device.id})
+        suggested = {key.schema: key.description.get("suggested_value")
+                     for key in result["data_schema"].schema if key.description}
+        assert suggested["grid_meter"] == sources["total"][0]
+        assert suggested["phase_l1_current"] == sources["current"][0]
+        assert suggested["phase_l2_import"] == sources["import"][0]
+        assert suggested["phase_l2_export"] == sources["export"][0]
+        assert not suggested.get("phase_l3_power")
+        result = await submit(manager, result, "phase_meters", {
+            "grid_meter": sources["total"][0], "phase_l1_current": sources["current"][0],
+            "phase_meter_max_age_minutes": 1,
+        })
+        assert result["step_id"] == "meter_review"
+        assert not entry.options
+        assert "waiting for a new report" in result["description_placeholders"]["readings"]
+        for key in ("total", "current"):
+            hass.states.async_set(*sources[key])
+        result = await submit(manager, result, "meter_review", {"action": "refresh"})
+        assert result["description_placeholders"]["readings"].count("New report received") == 2
+        result = await submit(manager, result, "meter_review", {"action": "edit"})
+        edited = {key.schema: key.description.get("suggested_value")
+                  for key in result["data_schema"].schema if key.description}
+        assert not edited.get("phase_l2_import")
+    manager.async_abort(result["flow_id"])
 
 
 async def test_data_status_and_temperature_fallback(hass, household):

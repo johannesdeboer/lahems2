@@ -148,6 +148,12 @@ interval. When phase limits are enabled, import and export across different
 phases count separately toward their respective whole-home limits. The
 accepted EV schedule takes up headroom on the charger's phase.
 
+In **Configure → Phase meters**, select any compatible Home Assistant sensors
+for L1, L2 and L3. Each phase can use current in A or mA, signed power in W
+or kW, or separate import and export power sensors. You can change the
+selections when you replace the meter or integration. The live readings appear
+in **Home batteries** and **Data Status**, with an independent freshness limit.
+
 With no phase forecast source, the planner allows for all household demand or
 all PV generation landing on any single phase. To use a tighter envelope,
 select a phase forecast sensor whose `intervals` attribute contains complete

@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from custom_components.lahems2.energy import QUARTER
+from custom_components.lahems2.energy import QUARTER, phase_measurements
 from custom_components.lahems2.forecast_sources import entsoe_prices, hourly_solar_power
 from custom_components.lahems2.pellet import Pellet, stock_kg
 from custom_components.lahems2.shadow_plan import Battery, QuarterInput, compare, compare_strategies, forecast
@@ -159,6 +159,25 @@ def test_missing_phase_distribution_uses_worst_case_for_load_and_pv():
     baseline = plan["alternatives"]["baseline"]["intervals"][0]
     assert baseline["phase_max_w"] == [2200, 1500, 1500]
     assert baseline["phase_min_w"] == [200, -500, -500]
+
+
+def test_phase_meter_sources_normalize_units_and_never_treat_a_stale_meter_as_zero():
+    def reading(entity_id, value, unit, usable=True):
+        return {"entity_id": entity_id, "reading": value, "unit": unit, "usable": usable}
+
+    readings = {
+        "L1 current": reading("sensor.input_a", "-4250", "mA"),
+        "L1 net power": reading("sensor.input_b", "0.6", "kW"),
+        "L2 import power": reading("sensor.input_c", "220", "W"),
+        "L2 export power": reading("sensor.input_d", "0.3", "kW"),
+        "L3 import power": reading("sensor.input_e", "720", "W"),
+        "L3 export power": reading("sensor.input_f", "0", "W", usable=False),
+    }
+    assert phase_measurements(readings, positive_export=True) == {
+        "l1": {"current_a": 4.25, "net_power_w": -600},
+        "l2": {"current_a": None, "net_power_w": -80},
+        "l3": {"current_a": None, "net_power_w": None},
+    }
 
 
 def test_forecast_keeps_negative_prices_and_rejects_ambiguous_or_unaligned_rows():

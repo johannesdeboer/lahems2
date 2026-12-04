@@ -23,6 +23,9 @@ from .const import (
     PELLET_NUMBERS,
     PELLET_ROLES,
     PHASE_LIMITS,
+    PHASE_LABELS,
+    PHASE_METER_MAX_AGE,
+    PHASE_METER_ROLES,
     PHASE_ROLES,
     PHASES,
     PLAN_ROLES,
@@ -77,6 +80,14 @@ def _number(minimum: float | None = None, maximum: float | None = None) -> selec
 
 class _Wizard:
     """Share the same selections and validation between setup and Configure."""
+
+    @staticmethod
+    def _choice(options, *, multiple=False):
+        return selector.SelectSelector({
+            "options": [{"value": value, "label": label} for value, label in options.items()],
+            "multiple": multiple,
+            "mode": "dropdown",
+        })
 
     def _start(self, previous: dict) -> None:
         self._inputs = Inputs(self.hass)
@@ -427,15 +438,9 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         self._sources = await Sources.load(self._inputs)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["energy_import", "area", "heating_source", "pellet_stove", "grid", "solar", "ev_source", "batteries", "shadow_planning"],
+            menu_options=["energy_import", "area", "heating_source", "pellet_stove", "grid", "phase_meters",
+                          "solar", "ev_source", "batteries", "shadow_planning"],
         )
-
-    def _choice(self, options, *, multiple=False):
-        return selector.SelectSelector({
-            "options": [{"value": value, "label": label} for value, label in options.items()],
-            "multiple": multiple,
-            "mode": "dropdown",
-        })
 
     def _source_values(self, sources, input_key, user_input):
         """Validate optional source and device choices on the server."""
@@ -535,6 +540,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 "import_limit_w": (0, None),
                 "export_limit_w": (0, None),
                 **dict.fromkeys(PHASE_LIMITS, (0, None)),
+                PHASE_METER_MAX_AGE: (0.05, None),
                 "ev_required_soc_percent": (0, 100),
                 "planning_efficiency_percent": (1, 100),
                 COMFORT_TOLERANCE: (0.1, 2),
@@ -551,6 +557,19 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 for key in ("import_limit_w", "export_limit_w", *PHASE_LIMITS):
                     if key not in values:
                         errors[key] = "required_setting"
+            if step == "phase_meters":
+                seen = set()
+                for key, binding in bindings.items():
+                    if (entity_id := self._inputs.entity_id(binding)) in seen:
+                        errors[key] = "duplicate_phase_meter"
+                    seen.add(entity_id)
+                for phase in PHASE_LABELS:
+                    net, imported, exported = (f"phase_{phase}_{kind}" for kind in ("power", "import", "export"))
+                    if imported in bindings or exported in bindings:
+                        if net in bindings:
+                            errors[net] = "phase_meter_conflict"
+                        elif imported not in bindings or exported not in bindings:
+                            errors[imported if imported not in bindings else exported] = "required_entity"
             if step == "ev":
                 ev_binding = bindings.get("ev_power")
                 ev_power = self._inputs.entity_id(ev_binding) if ev_binding else None
@@ -590,6 +609,14 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
 
     async def async_step_solar(self, user_input=None):
         return self._edit_section("solar", SOLAR_ROLES, (), {}, user_input)
+
+    async def async_step_phase_meters(self, user_input=None):
+        return self._edit_section(
+            "phase_meters", PHASE_METER_ROLES, (PHASE_METER_MAX_AGE, "phase_power_positive_export"), {
+                vol.Required(PHASE_METER_MAX_AGE, default=self._freshness_default(PHASE_METER_MAX_AGE)): _number(0.05),
+                vol.Optional("phase_power_positive_export", default=False): selector.BooleanSelector(),
+            }, user_input,
+        )
 
     async def async_step_shadow_planning(self, user_input=None):
         return self._edit_section("shadow_planning", PLAN_ROLES, ("planning_efficiency_percent", HEAT_SHIFT, COMFORT_TOLERANCE, *WOOD_NUMBERS), {

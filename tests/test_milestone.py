@@ -489,6 +489,34 @@ async def test_duplicate_battery_names_are_disambiguated(hass):
     assert inputs.battery_names(batteries) == ["LAHEMS Storage · 1", "LAHEMS Storage · 2"]
 
 
+async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, household):
+    inputs = Inputs(hass)
+    hass.states.async_set("sensor.provider_a_net", 500, {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.provider_b_in", 0.3, {"unit_of_measurement": "kW"})
+    hass.states.async_set("sensor.provider_b_out", 600, {"unit_of_measurement": "W"})
+    grid_binding = inputs.bind(GRID)
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        BINDINGS: {"grid_meter": grid_binding, "phase_l1_power": inputs.bind("sensor.provider_a_net")},
+        SETTINGS: {},
+        BATTERIES: [],
+    })
+    entry.add_to_hass(hass)
+    manager = hass.config_entries.options
+    with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
+        result = await choose(manager, entry, "phase_meters")
+        result = await submit(manager, result, "phase_meters", {
+            "phase_l1_import": "sensor.provider_b_in",
+            "phase_l1_export": "sensor.provider_b_out",
+            "phase_meter_max_age_minutes": 1,
+        })
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[BINDINGS]["grid_meter"] == grid_binding
+    assert "phase_l1_power" not in entry.options[BINDINGS]
+    assert inputs.snapshot(entry.options)["energy"]["phase_measurements"] == {
+        "l1": {"current_a": None, "net_power_w": -300},
+    }
+
+
 async def test_data_status_and_temperature_fallback(hass, household):
     """Keep usable inputs when other roles go offline, move or disappear."""
     (living, bedroom), entities = household

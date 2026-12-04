@@ -21,6 +21,7 @@ from .const import (
     FRESHNESS_DEFAULTS,
     PELLET_ROLES,
     PHASE_LIMITS,
+    PHASE_METER_ROLES,
     PHASES,
     PRIMARY,
     RELAY,
@@ -278,6 +279,11 @@ class Inputs:
             result["status"] = "Unexpected entity type"
         elif (role.numeric and numeric_value(state.state) is None) or (
             key == RELAY and state.state not in {"on", "off"}
+        ):
+            result["status"] = "Invalid reading"
+        elif key in PHASE_METER_ROLES and (
+            result["unit"] not in ({"A", "mA"} if key.endswith("_current") else {"W", "kW"})
+            or (key.endswith(("_import", "_export")) and numeric_value(state.state) < 0)
         ):
             result["status"] = "Invalid reading"
         elif max_age_minutes is not None and (

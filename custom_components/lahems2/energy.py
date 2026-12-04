@@ -95,9 +95,13 @@ def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: d
     batteries = []
     for index, battery in enumerate(profile.get(BATTERIES, []), 1):
         prefix = f"Battery {index} · "
+        power_reading = readings[prefix + "Measured power"]
+        soc_reading = readings[prefix + "State of charge"]
         batteries.append({
-            "power_w": measured(readings[prefix + "Measured power"], -1 if battery.get("power_sign") == "positive_discharge" else 1),
-            "soc_percent": percent(readings[prefix + "State of charge"]),
+            "power_w": measured(power_reading, -1 if battery.get("power_sign") == "positive_discharge" else 1),
+            "soc_percent": percent(soc_reading),
+            "power_entity_id": power_reading.get("entity_id"),
+            "soc_entity_id": soc_reading.get("entity_id"),
             "capacity_kwh": battery.get("capacity"),
             "reserve_percent": battery.get("reserve"),
             "charge_limit_w": battery.get("charge_limit"),

@@ -13,6 +13,8 @@ SETTINGS = "settings"
 TEMPERATURE_MAX_AGE = "temperature_max_age_minutes"
 TARIFF_MAX_AGE = "tariff_max_age_minutes"
 PHASE_METER_MAX_AGE = "phase_meter_max_age_minutes"
+METER_RECOVERY_SECONDS = "meter_recovery_seconds"
+DEFAULT_METER_RECOVERY_SECONDS = 30
 FRESHNESS_DEFAULTS = {TEMPERATURE_MAX_AGE: 15, TARIFF_MAX_AGE: 15, PHASE_METER_MAX_AGE: 0.25}
 
 
@@ -74,6 +76,13 @@ PHASE_METER_ROLES = {
         ("current", "current"), ("power", "net power"), ("import", "import power"), ("export", "export power"),
     )
 }
+BACKUP_METER_ROLES = {
+    "backup_grid_meter": Role("Backup net grid power", freshness_setting=PHASE_METER_MAX_AGE),
+    **{
+        f"backup_{key}": Role(f"Backup {role.label}", freshness_setting=PHASE_METER_MAX_AGE)
+        for key, role in PHASE_METER_ROLES.items()
+    },
+}
 BATTERY_ROLES = {
     "battery_power": Role("Measured power", device_class=POWER, required=True),
     "battery_soc": Role("State of charge", required=True),
@@ -98,4 +107,4 @@ PELLET_NUMBERS = {
     "heat_pump_cop": 0.01,
 }
 WOOD_NUMBERS = {"wood_price_per_kg": 0, "wood_useful_heat_kwh_per_kg": 0.01}
-ROLES = ZONE_ROLES | HEAT_ROLES | ENERGY_ROLES | PLAN_ROLES | PELLET_ROLES | PHASE_ROLES | PHASE_METER_ROLES
+ROLES = ZONE_ROLES | HEAT_ROLES | ENERGY_ROLES | PLAN_ROLES | PELLET_ROLES | PHASE_ROLES | PHASE_METER_ROLES | BACKUP_METER_ROLES

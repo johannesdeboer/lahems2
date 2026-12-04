@@ -150,6 +150,9 @@ accepted EV schedule takes up headroom on the charger's phase.
 
 Open **Configure → Primary P1 meter** and choose the Home Assistant device.
 LAHEMS2 proposes the total and phase sensors it can identify from names and units.
+For each phase, choose **Net power**, **Consumed and produced power**, or
+**No power sensor**. The next screen shows the matching power fields and the
+optional current field.
 Review the suggested entities and fill or correct any field. Continue without a
 device to edit your current selections manually. Each phase supports current in
 A or mA, signed power in W or kW, or an import and export pair. The review step

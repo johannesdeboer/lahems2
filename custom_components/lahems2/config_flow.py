@@ -2,6 +2,7 @@
 
 from asyncio import sleep
 from copy import deepcopy
+from dataclasses import replace
 from html import escape
 
 import probatio as vol
@@ -55,6 +56,8 @@ SOLAR_ROLES = {key: ENERGY_ROLES[key] for key in ("pv_power", "solar_forecast")}
 EV_ROLES = {key: role for key, role in ENERGY_ROLES.items() if key.startswith("ev_")}
 GRID_SETTINGS = (TARIFF_MAX_AGE, "grid_positive_export", "import_limit_w", "export_limit_w", *PHASE_LIMITS)
 EV_SETTINGS = ("ev_positive_discharge", "ev_required_soc_percent", "ev_phase")
+PRIMARY_METER_ROLES = {"grid_meter": ROLES["grid_meter"], **PHASE_METER_ROLES}
+PHASE_POWER_MODES = {"none": (), "net": ("power",), "split": ("import", "export")}
 
 
 def _entity_picker(role: Role, include: list[str] | None = None) -> selector.EntitySelector:
@@ -565,7 +568,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 for key in ("import_limit_w", "export_limit_w", *PHASE_LIMITS):
                     if key not in values:
                         errors[key] = "required_setting"
-            if step in {"phase_meters", "backup_meter"}:
+            if meter_step:
                 seen = set()
                 for key, binding in bindings.items():
                     if (entity_id := self._inputs.entity_id(binding)) in seen:
@@ -574,18 +577,12 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 prefix = "backup_" if step == "backup_meter" else ""
                 if prefix and bindings and "backup_grid_meter" not in bindings:
                     errors["backup_grid_meter"] = "required_entity"
-                for phase in PHASE_LABELS:
-                    net, imported, exported = (f"{prefix}phase_{phase}_{kind}" for kind in ("power", "import", "export"))
-                    if imported in bindings or exported in bindings:
-                        if net in bindings:
-                            errors[net] = "phase_meter_conflict"
-                        elif imported not in bindings or exported not in bindings:
-                            errors[imported if imported not in bindings else exported] = "required_entity"
             if step in {"grid", "phase_meters", "backup_meter"}:
                 # Check both directions so replacing a primary binding cannot
                 # silently make it share a source with the reserve profile.
                 previous = self._previous.get(BINDINGS, {})
-                combined = {key: value for key, value in previous.items() if key not in roles} | bindings
+                replaced = self._meter_roles() if meter_step else roles
+                combined = {key: value for key, value in previous.items() if key not in replaced} | bindings
                 primary_keys = {"grid_meter", *PHASE_METER_ROLES}
                 if "backup_grid_meter" in combined:
                     opposite = BACKUP_METER_ROLES if step != "backup_meter" else primary_keys
@@ -661,6 +658,8 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 errors["device"] = "invalid_source"
             if not errors:
                 self._meter_form_values = None
+                self._meter_modes = None
+                self._meter_backup = backup
                 self._meter_device_changed = bool(device and device != previous)
                 suggestions = self._sources.meter_defaults(device, backup=backup) if device else {}
                 if not self._meter_device_changed:
@@ -672,12 +671,52 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                             suggestions = {name: entity for name, entity in suggestions.items() if name not in names}
                     suggestions = {name: entity for name, entity in suggestions.items() if name not in saved}
                 self._suggestions = suggestions
-                return await (self.async_step_backup_meter() if backup else self.async_step_phase_meters())
+                return await self.async_step_meter_power_modes()
         return self._form(step, {vol.Optional("device"): selector.DeviceSelector()}, user_input, errors)
+
+    def _meter_roles(self):
+        return BACKUP_METER_ROLES if self._meter_backup else PRIMARY_METER_ROLES
+
+    def _meter_sensor_roles(self):
+        prefix = "backup_" if self._meter_backup else ""
+        all_roles = self._meter_roles()
+        total = f"{prefix}grid_meter"
+        roles = {total: all_roles[total]}
+        for phase in PHASE_LABELS:
+            current = f"{prefix}phase_{phase}_current"
+            roles[current] = all_roles[current]
+            for kind in PHASE_POWER_MODES[self._meter_modes[phase]]:
+                key = f"{prefix}phase_{phase}_{kind}"
+                roles[key] = replace(all_roles[key], required=True)
+        return roles
+
+    async def async_step_meter_power_modes(self, user_input=None):
+        choice = self._choice({
+            "none": "No power sensor", "net": "Net power (one sensor)",
+            "split": "Consumed and produced power (two sensors)",
+        })
+        if self._meter_modes is None:
+            available = {} if self._meter_device_changed else self._saved_values(self._meter_roles())
+            available.update(self._suggestions)
+            prefix = "backup_" if self._meter_backup else ""
+            self._meter_modes = {}
+            for phase in PHASE_LABELS:
+                root = f"{prefix}phase_{phase}_"
+                self._meter_modes[phase] = (
+                    "net" if f"{root}power" in available
+                    else "split" if any(f"{root}{kind}" in available for kind in ("import", "export"))
+                    else "none"
+                )
+        if user_input is not None:
+            self._meter_modes = user_input
+            return await (self.async_step_backup_meter() if self._meter_backup else self.async_step_phase_meters())
+        return self._form("meter_power_modes", {
+            vol.Required(phase, default=mode): choice for phase, mode in self._meter_modes.items()
+        })
 
     async def async_step_phase_meters(self, user_input=None):
         return self._edit_section(
-            "phase_meters", {"grid_meter": ROLES["grid_meter"], **PHASE_METER_ROLES},
+            "phase_meters", self._meter_sensor_roles(),
             (PHASE_METER_MAX_AGE, "grid_positive_export", "phase_power_positive_export"), {
                 vol.Required(PHASE_METER_MAX_AGE, default=self._freshness_default(PHASE_METER_MAX_AGE)): _number(0.05),
                 vol.Optional("grid_positive_export", default=False): selector.BooleanSelector(),
@@ -687,7 +726,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
 
     async def async_step_backup_meter(self, user_input=None):
         return self._edit_section(
-            "backup_meter", BACKUP_METER_ROLES,
+            "backup_meter", self._meter_sensor_roles(),
             ("backup_grid_positive_export", "backup_phase_positive_export", METER_RECOVERY_SECONDS), {
                 vol.Optional("backup_grid_positive_export", default=False): selector.BooleanSelector(),
                 vol.Optional("backup_phase_positive_export", default=False): selector.BooleanSelector(),
@@ -720,7 +759,8 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             lines.append(f"- **{role.label}** · `{row['entity_id']}` · {escape(detail)}")
         return self._form("meter_review", {
             vol.Required("action", default="refresh"): self._choice({
-                "refresh": "Check for new reports (up to 5 seconds)", "edit": "Edit sensor selection", "save": "Save settings",
+                "refresh": "Check for new reports (up to 5 seconds)", "edit": "Edit sensor selection",
+                "modes": "Change phase measurement types", "save": "Save settings",
             }),
         }, placeholders={"readings": "\n".join(lines) or "No backup sensors selected."})
 
@@ -729,8 +769,10 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         step, roles, settings, bindings, values = self._meter_draft
         if action == "edit":
             return await (self.async_step_backup_meter() if step == "backup_meter" else self.async_step_phase_meters())
+        if action == "modes":
+            return await self.async_step_meter_power_modes()
         if action == "save":
-            self._replace_bindings(roles, bindings)
+            self._replace_bindings(self._meter_roles(), bindings)
             self._replace_settings(settings, values)
             return self._finish()
         if action == "refresh":

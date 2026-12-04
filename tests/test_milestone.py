@@ -505,6 +505,11 @@ async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, hous
     with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
         result = await choose(manager, entry, "phase_meter_device")
         result = await submit(manager, result, "phase_meter_device", {})
+        assert result["data_schema"]({}) == {"l1": "net", "l2": "none", "l3": "none"}
+        result = await submit(manager, result, "meter_power_modes", {"l1": "split", "l2": "none", "l3": "none"})
+        fields = {key.schema for key in result["data_schema"].schema}
+        assert {"phase_l1_import", "phase_l1_export", "phase_l1_current"} <= fields
+        assert "phase_l1_power" not in fields
         result = await submit(manager, result, "phase_meters", {
             "grid_meter": GRID,
             "phase_l1_import": "sensor.provider_b_in",
@@ -533,6 +538,7 @@ async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass
     with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
         result = await choose(manager, entry, "backup_meter_device")
         result = await submit(manager, result, "backup_meter_device", {})
+        result = await submit(manager, result, "meter_power_modes", {})
         result = await submit(manager, result, "backup_meter", {
             "backup_grid_meter": GRID, "meter_recovery_seconds": 30,
         })
@@ -584,6 +590,8 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
     with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
         result = await choose(manager, entry, "phase_meter_device")
         result = await submit(manager, result, "phase_meter_device", {"device": device.id})
+        assert result["data_schema"]({}) == {"l1": "none", "l2": "split", "l3": "none"}
+        result = await submit(manager, result, "meter_power_modes", {})
         suggested = {key.schema: key.description.get("suggested_value")
                      for key in result["data_schema"].schema if key.description}
         assert suggested["grid_meter"] == sources["total"][0]
@@ -593,19 +601,21 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
         assert not suggested.get("phase_l3_power")
         result = await submit(manager, result, "phase_meters", {
             "grid_meter": sources["total"][0], "phase_l1_current": sources["current"][0],
+            "phase_l2_import": sources["import"][0], "phase_l2_export": sources["export"][0],
             "phase_meter_max_age_minutes": 1,
         })
         assert result["step_id"] == "meter_review"
         assert not entry.options
         assert "waiting for a new report" in result["description_placeholders"]["readings"]
-        for key in ("total", "current"):
+        for key in ("total", "current", "import", "export"):
             hass.states.async_set(*sources[key])
         result = await submit(manager, result, "meter_review", {"action": "refresh"})
-        assert result["description_placeholders"]["readings"].count("New report received") == 2
-        result = await submit(manager, result, "meter_review", {"action": "edit"})
-        edited = {key.schema: key.description.get("suggested_value")
-                  for key in result["data_schema"].schema if key.description}
-        assert not edited.get("phase_l2_import")
+        assert result["description_placeholders"]["readings"].count("New report received") == 4
+        result = await submit(manager, result, "meter_review", {"action": "modes"})
+        result = await submit(manager, result, "meter_power_modes", {"l2": "net"})
+        fields = {key.schema for key in result["data_schema"].schema}
+        assert "phase_l2_power" in fields
+        assert not {"phase_l2_import", "phase_l2_export"} & fields
     manager.async_abort(result["flow_id"])
 
 

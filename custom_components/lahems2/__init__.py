@@ -2,12 +2,14 @@
 
 from pathlib import Path
 
-from homeassistant.components import frontend, panel_custom
+from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.typing import ConfigType
+
+from .meter_review import PANEL_PATH, websocket_meter_review
 
 _PLATFORMS = (Platform.SENSOR,)
 _PANELS = (
@@ -15,6 +17,7 @@ _PANELS = (
      "mdi:home-lightning-bolt-outline", "dashboard.js"),
     ("lahems2-batteries", "lahems2-batteries-panel", "Home batteries",
      "mdi:battery-high", "battery-panel.js"),
+    (PANEL_PATH, "lahems2-meter-check-panel", None, None, "meter-panel.js"),
 )
 _ASSETS = "/lahems2-assets"
 
@@ -25,6 +28,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
         StaticPathConfig(f"{_ASSETS}/{filename}", str(Path(__file__).parent / filename), False)
         for _, _, _, _, filename in _PANELS
     ])
+    websocket_api.async_register_command(hass, websocket_meter_review)
     return True
 
 
@@ -39,6 +43,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             sidebar_title=title,
             sidebar_icon=icon,
             module_url=f"{_ASSETS}/{filename}",
+            require_admin=path == PANEL_PATH,
         )
     return True
 

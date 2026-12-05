@@ -1,0 +1,70 @@
+title: LAHEMS2
+views:
+  - title: LAHEMS2
+    path: overview
+    icon: mdi:home-lightning-bolt-outline
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:lahems2-overview-card
+            section: overview
+            grid_options:
+              columns: full
+          - type: custom:lahems2-battery-card
+            section: grid
+            grid_options:
+              columns: full
+          - type: custom:lahems2-overview-card
+            section: schedule
+            grid_options:
+              columns: full
+          - type: custom:lahems2-overview-card
+            section: status
+            grid_options:
+              columns: full
+  - title: Home Batteries
+    path: home-batteries
+    icon: mdi:battery-high
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:lahems2-battery-card
+            section: outlook
+            grid_options:
+              columns: full
+          - type: custom:lahems2-battery-card
+            section: coordination
+            grid_options:
+              columns: full
+  - title: Energy Shadow tool
+    path: energy-shadow
+    icon: mdi:chart-timeline-variant
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:lahems2-overview-card
+            section: shadow
+            grid_options:
+              columns: full
+  - title: EcoFlow Dashboard
+    path: ecoflow
+    icon: mdi:battery-charging
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        column_span: 2
+        cards:
+          - type: custom:lahems2-battery-card
+            section: ecoflow
+            grid_options:
+              columns: full

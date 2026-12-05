@@ -1,7 +1,7 @@
 {
   "domain": "lahems2",
   "name": "LAHEMS2",
-  "after_dependencies": ["energy", "forecast_solar", "recorder"],
+  "after_dependencies": ["energy", "forecast_solar", "lovelace", "recorder"],
   "categories": ["energy"],
   "codeowners": ["@johannesdeboer"],
   "config_flow": true,

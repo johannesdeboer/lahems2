@@ -16,7 +16,7 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
-from homeassistant.util.dt import utcnow
+from homeassistant.util.dt import get_time_zone, utcnow
 
 from .battery_coordination import preview_dispatch
 from .battery_recorder import BatteryRecorder
@@ -24,10 +24,11 @@ from .battery_review import RECORDER_SETTLE
 from .const import (
     AREA, BACKUP_METER_ROLES, BATTERIES, BINDINGS, DOMAIN, FRESHNESS_DEFAULTS, HEAT_ROLES, MODE, PELLET_ROLES,
     PHASE_METER_MAX_AGE, PHASE_METER_ROLES, PHASE_ROLES, PLAN_ROLES,
-    RELAY, ROLES, SETTINGS, ZONE_ROLES,
+    RELAY, ROLES, SETTINGS, WOOD_NUMBERS, ZONE_ROLES, wood_stove_configured,
 )
-from .energy import timestamp, watts
-from .forecast_sources import hourly_solar_power
+from .demand_history import async_demand_profiles, project
+from .energy import quarter_start_at_or_after, timestamp, watts
+from .forecast_sources import hourly_outdoor_temperature, hourly_solar_power
 from .inputs import Inputs, input_bindings
 from .model import numeric_value
 from .planning import propose
@@ -68,6 +69,8 @@ async def async_setup_entry(
     ]
     if coordinator.profile.get(SETTINGS, {}).get("pellet_enabled"):
         entities.append(PelletStove(coordinator, entry))
+    if wood_stove_configured(coordinator.profile.get(SETTINGS, {})):
+        entities.append(WoodStove(coordinator, entry))
     bindings = coordinator.profile.get(BINDINGS, {})
     meters = {}
     for group, (key, source, name) in _P1_DEVICES.items():
@@ -95,13 +98,17 @@ async def async_setup_entry(
     # Options edits reload the platform. Drop only mirrors that are no longer configured.
     registry = er.async_get(hass)
     prefix = f"{entry.entry_id}_configured_input_"
+    optional_ids = {entity.unique_id for entity in entities}
     obsolete_devices = set()
     for registered in er.async_entries_for_config_entry(registry, entry.entry_id):
         if (
             registered.platform == DOMAIN
-            and registered.unique_id.startswith((prefix, f"{entry.entry_id}_p1_status_"))
+            and (
+                registered.unique_id.startswith((prefix, f"{entry.entry_id}_p1_status_"))
+                or registered.unique_id == f"{entry.entry_id}_wood_stove"
+            )
             and registered.unique_id not in inputs
-            and registered.unique_id not in meters
+            and registered.unique_id not in optional_ids
         ):
             registry.async_remove(registered.entity_id)
             if registered.device_id:
@@ -152,6 +159,10 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         self._thermal_task = None
         self._solar_cache = {}
         self._solar_task = None
+        self._weather_cache = None
+        self._weather_task = None
+        self._demand_cache = None
+        self._demand_task = None
         self.battery_recorder = BatteryRecorder(hass, entry, self.profile)
         self._battery_review = []
         self._battery_review_task = None
@@ -204,8 +215,11 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             )
         native_solar = self._native_solar(now)
         thermal_context, thermal_note = self._thermal_context(snapshot, now)
+        household, heating = self._historical_demand(snapshot, now)
+        weather = self._native_weather(snapshot, now)
         status, reason, request = self._inputs.planning_inputs(
             self.profile, snapshot, now, self.hass.config.currency, thermal_context, native_solar,
+            household_history=household, heat_pump_history=heating, weather_forecast=weather,
         )
         if thermal_context is not None and (request is None or request[-2] is None):
             thermal_note = (
@@ -228,6 +242,68 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             "battery_review": self._battery_review,
             "battery_coordination": preview_dispatch(snapshot, self._plan, self.profile.get(SETTINGS, {}), now),
         })
+
+    def _historical_demand(self, snapshot, now):
+        if "recorder" not in self.hass.config.components:
+            return {}, {}
+        household, heat_pump = self._inputs.demand_history_sources(self.profile, snapshot)
+        if not household and not heat_pump:
+            return {}, {}
+        zone = get_time_zone(self.hass.config.time_zone) or now.tzinfo
+        key = (household, heat_pump, zone)
+        cache = self._demand_cache if self._demand_cache and self._demand_cache[0] == key else None
+        if self._demand_task is None and (cache is None or now >= cache[1]):
+            self._demand_task = self._entry.async_create_background_task(
+                self.hass, self._refresh_demand(key, now), "LAHEMS2 demand history", eager_start=False,
+            )
+        start = quarter_start_at_or_after(now)
+        return tuple(project(profile, start, zone) for profile in cache[2]) if cache else ({}, {})
+
+    async def _refresh_demand(self, key, now):
+        household, heat_pump, zone = key
+        try:
+            profiles = await async_demand_profiles(self.hass, now, zone, household, heat_pump)
+        except Exception:
+            _LOGGER.exception("Unable to read Recorder for LAHEMS2 demand forecasts")
+            profiles = ({}, {})
+        finally:
+            self._demand_task = None
+        self._demand_cache = (key, utcnow() + timedelta(minutes=60 if any(profiles) else 15), profiles)
+        self._refresh()
+
+    def _native_weather(self, snapshot, now):
+        reading = snapshot["roles"][ROLES["outdoor_temperature_forecast"].label]
+        entity_id = reading["entity_id"]
+        if not reading["usable"] or not entity_id.startswith("weather."):
+            return {}
+        state = self.hass.states.get(entity_id)
+        key = (entity_id, state.attributes.get("temperature_unit", self.hass.config.units.temperature_unit))
+        cache = self._weather_cache if self._weather_cache and self._weather_cache[0] == key else None
+        if (
+            self._weather_task is None and (cache is None or now >= cache[1])
+            and self.hass.services.has_service("weather", "get_forecasts")
+        ):
+            self._weather_task = self._entry.async_create_background_task(
+                self.hass, self._refresh_weather(key), "LAHEMS2 outdoor forecast", eager_start=False,
+            )
+        return cache[2] if cache else {}
+
+    async def _refresh_weather(self, key):
+        entity_id, unit = key
+        try:
+            async with timeout(15):
+                response = await self.hass.services.async_call(
+                    "weather", "get_forecasts", {"entity_id": entity_id, "type": "hourly"},
+                    blocking=True, return_response=True,
+                )
+            values = hourly_outdoor_temperature(response, entity_id, unit)
+        except (HomeAssistantError, TimeoutError):
+            _LOGGER.debug("Hourly weather forecast unavailable for %s", entity_id, exc_info=True)
+            values = {}
+        finally:
+            self._weather_task = None
+        self._weather_cache = (key, utcnow() + timedelta(minutes=15 if values else 2), values)
+        self._refresh()
 
     def _native_solar(self, now):
         selected = {
@@ -536,6 +612,32 @@ class PelletStove(SnapshotSensor):
     @property
     def extra_state_attributes(self):
         return self.coordinator.data["snapshot"]["pellet_stove"]
+
+
+class WoodStove(SnapshotSensor):
+    """Expose the manual wood stove's fuel inputs as an optional device."""
+
+    _attr_translation_key = "wood_stove"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_icon = "mdi:fireplace"
+
+    def __init__(self, coordinator, entry):
+        super().__init__(coordinator, entry)
+        self._attr_device_info = _device_info(entry, "wood_stove", "Wood stove")
+
+    @property
+    def native_value(self):
+        settings = self.coordinator.profile[SETTINGS]
+        return round(settings["wood_price_per_kg"] / settings["wood_useful_heat_kwh_per_kg"], 4)
+
+    @property
+    def native_unit_of_measurement(self):
+        return f"{self.hass.config.currency}/kWh"
+
+    @property
+    def extra_state_attributes(self):
+        settings = self.coordinator.profile[SETTINGS]
+        return {key: settings[key] for key in WOOD_NUMBERS}
 
 
 class Proposed(SnapshotSensor):

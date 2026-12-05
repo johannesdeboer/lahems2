@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from .energy import QUARTER, timestamp
 from .model import numeric_value
 from .shadow_plan import forecast
+from .thermal import celsius
 
 
 def entsoe_prices(attributes):
@@ -42,4 +43,32 @@ def hourly_solar_power(response):
         for quarter in range(4):
             key = start + quarter * QUARTER
             values[key] = None if key in values else wh
+    return values
+
+
+def tariff_binding(bindings, kind, *, use_override=True):
+    """Use the configured tariff sensor if there is no explicit forecast."""
+    return (bindings.get(f"{kind}_tariff_forecast") if use_override else None) or bindings.get(f"{kind}_price")
+
+
+def hourly_outdoor_temperature(response, entity_id, unit):
+    """Use each hourly weather temperature for its four quarter-hour slots."""
+    entity = response.get(entity_id) if isinstance(response, Mapping) else None
+    rows = entity.get("forecast") if isinstance(entity, Mapping) else None
+    if not isinstance(rows, (list, tuple)):
+        return {}
+    values = {}
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        start = timestamp(row.get("datetime"))
+        temperature = celsius(row.get("temperature"), unit)
+        if (
+            start is None or start.minute % 15 or start.second or start.microsecond
+            or temperature is None or not -60 <= temperature <= 55
+        ):
+            continue
+        for quarter in range(4):
+            key = start + quarter * QUARTER
+            values[key] = None if key in values else temperature
     return values

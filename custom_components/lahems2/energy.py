@@ -9,6 +9,11 @@ from .model import numeric_value
 QUARTER = timedelta(minutes=15)
 
 
+def quarter_start_at_or_after(now):
+    start = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
+    return start + QUARTER if start < now else start
+
+
 def timestamp(value: object) -> datetime | None:
     """Accept absolute ISO timestamps only."""
     if isinstance(value, str):

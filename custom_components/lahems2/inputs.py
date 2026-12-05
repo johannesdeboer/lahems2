@@ -31,8 +31,8 @@ from .const import (
     SETTINGS,
     Role,
 )
-from .energy import QUARTER, energy_snapshot
-from .forecast_sources import entsoe_prices
+from .energy import QUARTER, energy_snapshot, quarter_start_at_or_after
+from .forecast_sources import entsoe_prices, tariff_binding
 from .grid_meter import GridMeterFailover
 from .model import active_temperature, numeric_value
 from .shadow_plan import Battery, QuarterInput, forecast, phase_power
@@ -364,12 +364,46 @@ class Inputs:
             ),
         }
 
-    def planning_inputs(self, profile, snapshot, now, currency, thermal_context=None, native_solar=None):
+    def demand_history_sources(self, profile, snapshot):
+        """Use the same flow directions as the live household power balance."""
+        bindings = profile.get(BINDINGS, {})
+        settings = profile.get(SETTINGS, {})
+        roles = snapshot["roles"]
+
+        def source(reading):
+            if reading["status"] not in {"Entity removed", "Entity missing", "Entity disabled", "Unexpected entity type"}:
+                return reading["entity_id"]
+            return None
+
+        household = []
+        if "demand_forecast" not in bindings:
+            household.append((source(roles[ROLES["grid_meter"].label]), -1 if settings.get("grid_positive_export") else 1, False))
+            for label, reading in roles.items():
+                if label.startswith(ROLES["pv_power"].label + " "):
+                    household.append((source(reading), 1, True))
+            for index, battery in enumerate(profile.get(BATTERIES, []), 1):
+                battery_power = roles[f"Battery {index} · {BATTERY_ROLES['battery_power'].label}"]
+                household.append((source(battery_power), 1 if battery.get("power_sign") == "positive_discharge" else -1, False))
+            if any(key in bindings for key in ("ev_power", "ev_connected", "ev_schedule")):
+                household.append((source(roles[ROLES["ev_power"].label]), 1 if settings.get("ev_positive_discharge") else -1, False))
+            source_ids = {row[0] for row in household}
+            if (
+                len(source_ids) != len(household) or None in source_ids
+                or ("solar_forecast" in bindings and not bindings.get("pv_power"))
+            ):
+                household.clear()
+        heat_pump = (
+            source(roles[ROLES["heat_pump_power"].label])
+            if "heat_pump_demand_forecast" not in bindings else None
+        )
+        return tuple(household), heat_pump
+
+    def planning_inputs(
+        self, profile, snapshot, now, currency, thermal_context=None, native_solar=None,
+        *, household_history=None, heat_pump_history=None, weather_forecast=None,
+    ):
         """Build an immutable comparison request from current Home Assistant states."""
         bindings = profile.get(BINDINGS, {})
-        if "demand_forecast" not in bindings:
-            return "Not configured", "Choose forecast sources in Configure → Shadow planning.", None
-
         def read(binding, field, *, tariff=False, nonnegative=False):
             entity_id = self.entity_id(binding)
             entry = self.entities.async_get(entity_id)
@@ -387,12 +421,13 @@ class Inputs:
                     return entsoe_prices(state.attributes)
             return forecast(state.attributes.get("intervals"), field, nonnegative=nonnegative)
 
-        demand = read(bindings["demand_forecast"], "power_w", nonnegative=True)
+        demand_binding = bindings.get("demand_forecast")
+        demand = read(demand_binding, "power_w", nonnegative=True) if demand_binding else household_history or {}
         heat_pump_binding = bindings.get("heat_pump_demand_forecast")
-        heat_pump = read(heat_pump_binding, "power_w", nonnegative=True) if heat_pump_binding else {}
+        heat_pump = read(heat_pump_binding, "power_w", nonnegative=True) if heat_pump_binding else heat_pump_history or {}
         tariffs = []
         for key in ("import", "export"):
-            binding = bindings.get(f"{key}_tariff_forecast") or bindings.get(f"{key}_price")
+            binding = tariff_binding(bindings, key)
             tariffs.append(read(binding, "price_per_kwh", tariff=True) if binding else {})
         solar_sources = bindings.get("solar_forecast", [])
         if bindings.get("pv_power") and not solar_sources:
@@ -442,9 +477,14 @@ class Inputs:
             if phase_binding:
                 phase_series = [read(phase_binding, key) for key in ("l1_w", "l2_w", "l3_w")]
 
-        start = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0)
-        if start < now:
-            start += QUARTER
+        start = quarter_start_at_or_after(now)
+        if start not in demand and not demand_binding:
+            return (
+                "Waiting for forecasts",
+                "Household demand needs an explicit forecast or two comparable days in Recorder for the next "
+                "quarter. The estimate needs grid power and any configured PV, EV and battery power meters.",
+                None,
+            )
         slots = []
         for index in range(96):
             quarter = start + index * QUARTER
@@ -478,7 +518,12 @@ class Inputs:
         if thermal_context is not None:
             model, indoor, outdoor_now, measured_power, target, tolerance = thermal_context
             outdoor_binding = bindings.get("outdoor_temperature_forecast")
-            outdoor_forecast = read(outdoor_binding, "temperature_c") if outdoor_binding else {}
+            outdoor_forecast = {}
+            if outdoor_binding:
+                if self.entity_id(outdoor_binding).startswith("weather."):
+                    outdoor_forecast = weather_forecast or {}
+                else:
+                    outdoor_forecast = read(outdoor_binding, "temperature_c")
             temperatures = []
             for slot in slots[:HORIZON_QUARTERS]:
                 value = outdoor_forecast.get(slot.start) if outdoor_binding else outdoor_now

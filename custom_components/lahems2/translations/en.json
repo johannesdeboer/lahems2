@@ -198,7 +198,8 @@
           "battery_control": "Battery controls",
           "fleet_dispatch": "Fleet dispatch",
           "shadow_planning": "Shadow planning",
-          "dashboard": "Dashboard"
+          "dashboard": "Dashboard",
+          "operating_mode": "Operating mode"
         }
       },
       "dashboard": {
@@ -211,7 +212,9 @@
       "battery_control": {
         "title": "Battery controls",
         "description": "Choose a battery to configure. LAHEMS2 sends manual mode requests to the controller you select. Shadow planning continues independently.",
-        "data": {"battery_slot": "Battery"}
+        "data": {
+          "battery_slot": "Battery"
+        }
       },
       "fleet_dispatch": {
         "title": "Fleet dispatch",
@@ -305,17 +308,25 @@
       "phase_meter_device": {
         "title": "Primary P1 device",
         "description": "Choose the Home Assistant device that reads your grid connection to find matching sensors. Continue with the device field empty to start from your current selections.",
-        "data": {"device": "Home Assistant device"}
+        "data": {
+          "device": "Home Assistant device"
+        }
       },
       "backup_meter_device": {
         "title": "Backup P1 device",
         "description": "Choose the reserve device that measures the same grid connection. Continue with the device field empty to start from your current selections.",
-        "data": {"device": "Home Assistant device"}
+        "data": {
+          "device": "Home Assistant device"
+        }
       },
       "meter_power_modes": {
         "title": "Power measurement per phase",
         "description": "Choose one net power sensor or two sensors for consumed and produced power per phase. The next screen shows the corresponding fields. Current in A remains optional.",
-        "data": {"l1": "L1 power source", "l2": "L2 power source", "l3": "L3 power source"}
+        "data": {
+          "l1": "L1 power source",
+          "l2": "L2 power source",
+          "l3": "L3 power source"
+        }
       },
       "phase_meters": {
         "title": "Primary P1 sensors",
@@ -417,7 +428,9 @@
       "pellet_source": {
         "title": "Pellet stove device",
         "description": "Choose a Home Assistant device to find its heat-request switch or room sensors. Leave blank to select entities manually.",
-        "data": {"device": "Home Assistant device"}
+        "data": {
+          "device": "Home Assistant device"
+        }
       },
       "pellet_stove": {
         "title": "Pellet stove",
@@ -442,6 +455,13 @@
           "pellet_useful_heat_kwh_per_kg": "Multiply the pellets' net calorific value (kWh/kg) by the stove efficiency. For example, 5.00 kWh/kg × 94% = 4.70 kWh/kg. If the fuel sheet uses MJ/kg, divide by 3.6 first. Count the same heat destinations here as in the output field below.",
           "pellet_max_output_kw": "Enter the stove's useful heat output available to the rooms or heating circuit in the selected forecast. Use the water-side rating if only heat to the circuit can replace the forecast load. Include direct room heat only where it replaces that load. Use thermal kW from the stove's specification.",
           "heat_pump_cop": "Enter thermal output divided by electrical input for the heat pump represented by the forecast. Match the outside and supply-water temperatures to typical heating conditions. For example, 8.2 kW of heat from 2.25 kW of electricity gives a COP of about 3.65."
+        }
+      },
+      "operating_mode": {
+        "title": "Operating mode",
+        "description": "Shadow Mode monitors and plans. Live Mode allows mapped battery commands and reviewed fleet dispatch. An accepted fleet request remains under its controller until expiry. Saving this setting never sends a device command.",
+        "data": {
+          "operating_mode": "Mode"
         }
       }
     },

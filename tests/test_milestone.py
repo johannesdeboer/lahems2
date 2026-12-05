@@ -9,6 +9,7 @@ import pytest
 import yaml
 from homeassistant import config_entries
 from homeassistant.components import frontend
+from homeassistant.core import SupportsResponse
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -19,6 +20,7 @@ from custom_components.lahems2.const import (
     MODE, PRIMARY, RELAY, SETTINGS, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
 from custom_components.lahems2.battery_control import CONTROL, battery_controls
+from custom_components.lahems2.fleet_dispatch import FLEET, fleet_offers
 from custom_components.lahems2.inputs import Inputs
 from custom_components.lahems2.meter_review import reviews
 from custom_components.lahems2.thermal import HEAT_SHIFT, ThermalModel
@@ -192,6 +194,73 @@ async def test_manual_nom_blocks_another_controller_and_shared_select(hass):
     assert second["current"] == "nom"
     batteries[1][CONTROL]["entity"] = batteries[0][CONTROL]["entity"]
     assert all(control["modes"]["pause"]["reason"] for control in battery_controls(hass, batteries))
+
+
+async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(hass, hass_ws_client):
+    script = "script.test_fleet"
+    ready = "binary_sensor.test_fleet_ready"
+    hass.states.async_set(script, "off")
+    hass.states.async_set(ready, "on")
+    calls = []
+
+    async def accept(call):
+        request = call.data["lahems2_request"]
+        calls.append(request)
+        return {"request_id": request["request_id"], "accepted": True}
+
+    hass.services.async_register("script", "test_fleet", accept, supports_response=SupportsResponse.ONLY)
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    now = datetime.now(UTC)
+    start = now + timedelta(minutes=1)
+    end = start + timedelta(minutes=15)
+    snapshot = {"energy": {
+        "batteries": [
+            {"power_entity_id": "sensor.battery_a", "phase": "l1", "power_w": 0,
+             "charge_limit_w": 1000, "discharge_limit_w": 1000},
+            {"power_entity_id": "sensor.battery_b", "phase": "l2", "power_w": 0,
+             "charge_limit_w": 1000, "discharge_limit_w": 1000},
+        ],
+        "ev_w": 0, "ev_connected": False, "grid_w": 600,
+        "phase_measurements": {phase: {"current_a": 1, "net_power_w": 200} for phase in ("l1", "l2", "l3")},
+    }}
+    profile = {SETTINGS: {
+        FLEET: {"script": {"entity_id": script}, "ready": {"entity_id": ready}},
+        "import_limit_w": 4000, "export_limit_w": 4000,
+        "phase_import_limit_w": 2000, "phase_export_limit_w": 2000,
+    }}
+    previews = {"zero_grid": {
+        "status": "Preview ready", "start": start.isoformat(), "end": end.isoformat(), "ev_w": 0,
+        "batteries": [{"target_w": -300}, {"target_w": -300}],
+    }}
+
+    def offers():
+        return fleet_offers(hass, profile, snapshot, previews, datetime.now(UTC))
+
+    request_id = offers()[1]["zero_grid"]["request_id"]
+    assert request_id
+    client = await hass_ws_client(hass)
+    msg = {"type": "lahems2/fleet_dispatch", "mode": "zero_grid", "request_id": request_id}
+    with patch.object(entry.runtime_data, "fresh_fleet_offers", side_effect=offers):
+        hass.states.async_set(ready, "off")
+        await client.send_json({**msg, "id": 1})
+        assert (await client.receive_json())["error"]["code"] == "plan_changed"
+        assert not calls
+        hass.states.async_set(ready, "on")
+        await client.send_json({**msg, "id": 2, "request_id": "outdated"})
+        assert (await client.receive_json())["error"]["code"] == "plan_changed"
+        await client.send_json({**msg, "id": 3})
+        assert (await client.receive_json())["result"] == {"expires_at": end.isoformat()}
+        await client.send_json({**msg, "id": 4})
+        assert (await client.receive_json())["error"]["code"] == "plan_changed"
+    assert len(calls) == 1
+    assert calls[0]["targets"] == [
+        {"power_entity_id": "sensor.battery_a", "target_w": -300},
+        {"power_entity_id": "sensor.battery_b", "target_w": -300},
+    ]
 
 
 async def finish_meter_review(manager, result, action, *, override=False):

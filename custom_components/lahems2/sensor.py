@@ -25,9 +25,10 @@ from .battery_review import RECORDER_SETTLE
 from .const import (
     AREA, BACKUP_METER_ROLES, BATTERIES, BINDINGS, DOMAIN, FRESHNESS_DEFAULTS, HEAT_ROLES, MODE, PELLET_ROLES,
     PHASE_METER_MAX_AGE, PHASE_METER_ROLES, PHASE_ROLES, PLAN_ROLES,
-    RELAY, ROLES, SETTINGS, ZONE_ROLES,
+    FLEET_LEASE, RELAY, ROLES, SETTINGS, ZONE_ROLES,
 )
 from .energy import timestamp, watts
+from .fleet_dispatch import FLEET, fleet_offers
 from .forecast_sources import hourly_solar_power
 from .inputs import Inputs, input_bindings
 from .model import numeric_value
@@ -59,6 +60,7 @@ async def async_setup_entry(
 ) -> None:
     """Add the read-only entities for this configuration entry."""
     coordinator = SnapshotCoordinator(hass, entry)
+    entry.runtime_data = coordinator
     await coordinator.battery_recorder.async_load()
     coordinator.start()
     entities = [
@@ -187,6 +189,8 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             reading["entity_id"] for reading in snapshot["roles"].values() if reading["entity_id"]
         }
         entity_ids.update(control[key] for control in controls for key in ("entity_id", "guard_id") if control[key])
+        fleet_config = self.profile.get(SETTINGS, {}).get(FLEET, {})
+        entity_ids.update(self._inputs.entity_id(binding) for binding in fleet_config.values())
         if entity_ids != self._watched_ids:
             self._unwatch()
             self._watched_ids = entity_ids
@@ -246,6 +250,13 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         return {
             entry_id: self._solar_cache[entry_id][1] for entry_id in selected & self._solar_cache.keys()
         }
+
+    def fresh_fleet_offers(self):
+        """Re-read sensors for an explicit dispatch request."""
+        snapshot = self._inputs.snapshot(self.profile)
+        now = utcnow()
+        previews = preview_dispatch(snapshot, self._plan, self.profile.get(SETTINGS, {}), now)
+        return fleet_offers(self.hass, self.profile, snapshot, previews, now)
 
     async def _refresh_solar(self, entries):
         async def read(entry_id):
@@ -567,7 +578,7 @@ class EnergyBalance(SnapshotSensor):
     _attr_icon = "mdi:transmission-tower"
     _unrecorded_attributes = frozenset({
         "external_ev_schedule", "batteries", "shadow_plan", "thermal_note", "battery_review", "battery_coordination",
-        "phase_diagnostics", "battery_schedules", "battery_controls",
+        "phase_diagnostics", "battery_schedules", "battery_controls", "fleet_offers",
     })
 
     @property
@@ -577,9 +588,15 @@ class EnergyBalance(SnapshotSensor):
     @property
     def extra_state_attributes(self) -> dict:
         data = self.coordinator.data
+        _, offers = fleet_offers(
+            self.hass, self.coordinator.profile, data["snapshot"], data["battery_coordination"], utcnow(),
+        )
         return {
             **data["snapshot"]["energy"], "shadow_plan": data["shadow_plan"],
             "battery_review": data["battery_review"],
             "battery_coordination": data["battery_coordination"],
+            "fleet_offers": {mode: {key: value for key, value in offer.items() if key != "request"}
+                             for mode, offer in offers.items()},
+            "fleet_active_until": (expiry.isoformat() if (expiry := self.hass.data.get(FLEET_LEASE)) else None),
             **({"thermal_note": data["thermal_note"]} if data["thermal_note"] else {}),
         }

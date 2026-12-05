@@ -1,6 +1,8 @@
 const PALETTE = ["#218c82", "#9d5bd0", "#ca692b", "#3974cc", "#c34679"];
 const HOUR = 3600000;
 const QUARTER = HOUR / 4;
+const FLEET_CHOICES = [["trading", "Trading"], ["zero_grid", "NoM"], ["pause", "Pause"],
+  ["max_buy", "Max charge"], ["max_sell", "Max discharge"]];
 const ECO_MODE = "input_select.ecoflow_stream_mode";
 const ECO_FORECAST = "input_text.ecoflow_stream_profit_forecast";
 const ECO_AUTOMATION = "automation.ecoflow_stream_apply_selected_mode";
@@ -414,6 +416,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     const hass = this._hass;
     const states = hass.states;
     const data = states[this.balanceId]?.attributes ?? {};
+    this.fleetActive = Date.parse(data.fleet_active_until) > Date.now();
     const devices = (data.batteries ?? []).map((battery, index) => {
       const id = battery.soc_entity_id;
       const device = hass.devices?.[hass.entities?.[id]?.device_id];
@@ -519,7 +522,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     for (const [mode, spec] of Object.entries(control.modes)) {
       const button = this.button(spec.label, control.current === mode, () => this.requestMode(control.id, mode));
       button.dataset.mode = mode;
-      button.disabled = !this._hass.user?.is_admin || Boolean(spec.reason) || Boolean(request?.pending);
+      button.disabled = this.fleetActive || !this._hass.user?.is_admin || Boolean(spec.reason) || Boolean(request?.pending);
       button.title = spec.reason || (!this._hass.user?.is_admin ? "Administrator access required" : spec.option);
       group.append(button);
     }
@@ -614,7 +617,7 @@ class Lahems2BatteryPanel extends HTMLElement {
           await this._hass.callService("input_select", "select_option", {entity_id: ECO_MODE, option});
         } catch { status.textContent = "Could not change the EcoFlow mode."; }
       });
-      button.disabled = states[ECO_AUTOMATION]?.state !== "on";
+      button.disabled = this.fleetActive || states[ECO_AUTOMATION]?.state !== "on";
       row.append(button);
     }
     const fields = element("div", null, "group");
@@ -669,9 +672,9 @@ class Lahems2BatteryPanel extends HTMLElement {
     };
     const dispatch = element("section");
     dispatch.append(element("h2", "Joint battery plan"),
-      element("p", "Shadow Mode · Preview for the next full quarter. Positive power charges the battery.", "muted"));
+      element("p", "Next full quarter · Positive power charges the battery.", "muted"));
     const choices = element("div", null, "group");
-    for (const [id, label] of [["trading", "Trading"], ["zero_grid", "Zero grid"]]) {
+    for (const [id, label] of FLEET_CHOICES) {
       choices.append(this.button(label, this.coordinationStrategy === id, () => {
         this.coordinationStrategy = id;
         this.render();
@@ -687,6 +690,20 @@ class Lahems2BatteryPanel extends HTMLElement {
         table(["Battery", "Measured", "Proposed"], plan.batteries.map(row =>
           [row.name, watts(row.measured_w), watts(row.target_w)])),
         table(["Grid", "L1", "L2", "L3"], [[watts(plan.grid_w), ...["l1", "l2", "l3"].map(phase => watts(plan.phase_w[phase]))]]));
+    }
+    const offer = data.fleet_offers?.[this.coordinationStrategy];
+    if (offer?.reason) dispatch.append(element("p", offer.reason, "muted"));
+    if (offer?.request_id && this._hass.user?.is_admin) {
+      const approve = element("button", "Submit this quarter to fleet controller");
+      approve.type = "button";
+      approve.disabled = Boolean(this.fleetRequest?.pending);
+      approve.onclick = () => this.submitFleetQuarter(this.coordinationStrategy, offer.request_id);
+      dispatch.append(approve);
+    }
+    if (this.fleetRequest) {
+      const status = element("p", this.fleetRequest.message, "muted");
+      status.setAttribute("role", "status");
+      dispatch.append(status);
     }
     const review = element("section");
     review.append(element("h2", "Forecast accuracy"),
@@ -718,6 +735,19 @@ class Lahems2BatteryPanel extends HTMLElement {
       review.append(card);
     }
     this.coordinationPage.replaceChildren(dispatch, review);
+  }
+
+  async submitFleetQuarter(mode, requestId) {
+    if (this.fleetRequest?.pending) return;
+    this.fleetRequest = {pending: true, message: "Submitting the reviewed quarter…"};
+    this.render();
+    try {
+      await this._hass.callWS({type: "lahems2/fleet_dispatch", mode, request_id: requestId});
+      this.fleetRequest = {message: "Fleet controller accepted the request. Check measured power after the quarter starts."};
+    } catch (error) {
+      this.fleetRequest = {message: error.message || "Fleet controller response is unconfirmed."};
+    }
+    if (this.isConnected) this.render();
   }
 
   renderChart(devices, fleet, data, states, now, clock, format) {

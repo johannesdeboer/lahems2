@@ -682,6 +682,11 @@ class Lahems2BatteryPanel extends HTMLElement {
       }));
     }
     dispatch.append(choices);
+    if (this._hass.user?.is_admin) {
+      const test = element("a", "Open Fleet test");
+      test.href = "/lahems2-fleet-test";
+      choices.append(test);
+    }
     const plan = data.battery_coordination?.[this.coordinationStrategy];
     dispatch.append(element("p", plan?.status ?? "Waiting for plan", "coordination-status"),
       element("p", plan?.reason ?? "Configure batteries and forecasts in LAHEMS2.", "muted"));

@@ -29,6 +29,7 @@ from .const import (
 )
 from .energy import timestamp, watts
 from .fleet_dispatch import FLEET, fleet_offers
+from .fleet_test import fleet_test_report
 from .forecast_sources import hourly_solar_power
 from .inputs import Inputs, input_bindings
 from .model import numeric_value
@@ -253,10 +254,19 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
 
     def fresh_fleet_offers(self):
         """Re-read sensors for an explicit dispatch request."""
+        snapshot, previews, now = self._fresh_fleet_inputs()
+        return fleet_offers(self.hass, self.profile, snapshot, previews, now)
+
+    def fresh_fleet_test(self, mode):
+        """Check the same inputs while retaining diagnostics for commissioning."""
+        snapshot, previews, now = self._fresh_fleet_inputs()
+        return fleet_test_report(self.hass, self.profile, snapshot, previews, mode, now)
+
+    def _fresh_fleet_inputs(self):
         snapshot = self._inputs.snapshot(self.profile)
         now = utcnow()
         previews = preview_dispatch(snapshot, self._plan, self.profile.get(SETTINGS, {}), now)
-        return fleet_offers(self.hass, self.profile, snapshot, previews, now)
+        return snapshot, previews, now
 
     async def _refresh_solar(self, entries):
         async def read(entry_id):

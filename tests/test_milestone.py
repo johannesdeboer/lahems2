@@ -161,7 +161,7 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     client = await hass_ws_client(hass)
     command = {"type": "lahems2/battery_mode", "battery": battery_id}
 
-    await client.send_json({**command, "id": 10, "mode": "nom"})
+    await client.send_json({**command, "id": 1, "mode": "nom"})
     assert (await client.receive_json())["error"]["code"] == "shadow_mode"
     assert hass.states.get(helper).state == "Pause"
 
@@ -173,16 +173,16 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     assert status(hass, entry)["mode"] == "Live Mode"
     assert entry.options[BATTERIES][0][CONTROL]["modes"]["nom"] == "Zero on meter"
 
-    await client.send_json({**command, "id": 1, "mode": "max_buy"})
+    await client.send_json({**command, "id": 2, "mode": "max_buy"})
     assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
-    await client.send_json({**command, "id": 2, "mode": "nom"})
+    await client.send_json({**command, "id": 3, "mode": "nom"})
     assert (await client.receive_json())["result"] == {"reported": True, "option": "Zero on meter", "helper": True}
     await hass.async_block_till_done()
     energy = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
     assert hass.states.get(energy).attributes["battery_controls"][0]["current"] == "nom"
 
     hass.states.async_set(guard, "off")
-    await client.send_json({**command, "id": 3, "mode": "pause"})
+    await client.send_json({**command, "id": 4, "mode": "pause"})
     assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
     assert hass.states.get(helper).state == "Zero on meter"
 
@@ -192,7 +192,7 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     await hass.async_block_till_done()
     hass.states.async_set(guard, "on")
     assert status(hass, entry)["mode"] == MODE
-    await client.send_json({**command, "id": 11, "mode": "pause"})
+    await client.send_json({**command, "id": 5, "mode": "pause"})
     assert (await client.receive_json())["error"]["code"] == "shadow_mode"
     assert hass.states.get(helper).state == "Zero on meter"
 
@@ -275,7 +275,7 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
     assert dry_offers["zero_grid"]["request"]["targets"] == offers()[1]["zero_grid"]["request"]["targets"]
     client = await hass_ws_client(hass)
     msg = {"type": "lahems2/fleet_dispatch", "mode": "zero_grid", "request_id": request_id}
-    await client.send_json({**msg, "id": 10})
+    await client.send_json({**msg, "id": 1})
     assert (await client.receive_json())["error"]["code"] == "shadow_mode"
     assert not calls
     manager = hass.config_entries.options
@@ -286,15 +286,15 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
     assert not calls
     with patch.object(entry.runtime_data, "fresh_fleet_offers", side_effect=offers):
         hass.states.async_set(ready, "off")
-        await client.send_json({**msg, "id": 1})
+        await client.send_json({**msg, "id": 2})
         assert (await client.receive_json())["error"]["code"] == "plan_changed"
         assert not calls
         hass.states.async_set(ready, "on")
-        await client.send_json({**msg, "id": 2, "request_id": "outdated"})
+        await client.send_json({**msg, "id": 3, "request_id": "outdated"})
         assert (await client.receive_json())["error"]["code"] == "plan_changed"
-        await client.send_json({**msg, "id": 3})
-        assert (await client.receive_json())["result"] == {"expires_at": end.isoformat()}
         await client.send_json({**msg, "id": 4})
+        assert (await client.receive_json())["result"] == {"expires_at": end.isoformat()}
+        await client.send_json({**msg, "id": 5})
         assert (await client.receive_json())["error"]["code"] == "plan_changed"
     assert len(calls) == 1
     assert calls[0]["targets"] == [

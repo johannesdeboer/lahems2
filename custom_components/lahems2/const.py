@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 
 DOMAIN = "lahems2"
+LOVELACE_DASHBOARD_PATH = "lahems2-home"
+HIDE_LEGACY_DASHBOARDS = "hide_legacy_dashboards"
 MODE = "Shadow Mode"
 
 AREA = "area"

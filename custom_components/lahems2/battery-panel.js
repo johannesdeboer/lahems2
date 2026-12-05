@@ -83,6 +83,8 @@ class Lahems2BatteryPanel extends HTMLElement {
       }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
+      :host([embedded]) { height: auto; overflow: visible; background: transparent; }
+      :host([embedded]) main { max-width: none; padding: 0; }
       header {
         min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px;
         background: var(--app-header-background-color, var(--surface));
@@ -218,10 +220,15 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.readingValues = element("div", null, "reading-values");
     this.planNote = element("p", null, "muted plan-note");
     this.chart.append(this.chartHeader, this.chartPlot, this.timeline, this.readingValues, this.planNote);
-    const details = element("div", null, "details-grid");
-    details.append(this.controls, this.phaseMeters);
-    this.overviewPage.append(this.tabs, this.metrics, this.chart, details);
+    this.details = element("div", null, "details-grid");
+    this.details.append(this.controls, this.phaseMeters);
+    this.overviewPage.append(this.tabs, this.metrics, this.chart, this.details);
     main.append(navigation, this.overviewPage, this.coordinationPage);
+    this.header = header;
+    this.navigation = navigation;
+    this.empty = element("section", null, "muted");
+    this.empty.hidden = true;
+    main.append(this.empty);
     this.shadowRoot.append(styles, header, main);
   }
 
@@ -242,10 +249,33 @@ class Lahems2BatteryPanel extends HTMLElement {
 
   set narrow(value) { this.menu.narrow = value; }
 
+  setConfig(config) {
+    const section = config.section ?? "outlook";
+    if (!["outlook", "coordination", "grid", "ecoflow"].includes(section)) {
+      throw new Error("Choose outlook, coordination, grid or ecoflow.");
+    }
+    this.dashboardSection = section;
+    this.configuredBalance = config.entity;
+    this.scope = "all";
+    this.watched = undefined;
+    this.setAttribute("embedded", "");
+    this.header.hidden = true;
+    this.navigation.hidden = true;
+    this.overviewPage.hidden = section === "coordination";
+    this.coordinationPage.hidden = section !== "coordination";
+    this.chart.hidden = section === "grid";
+    this.metrics.hidden = section === "grid";
+    this.details.hidden = section === "outlook";
+    if (this._hass) this.hass = this._hass;
+  }
+
+  static getStubConfig() { return {section: "outlook"}; }
+
   set hass(hass) {
     this._hass = hass;
     this.menu.hass = hass;
-    const balance = hass.states[this.balanceId] ??
+    const balance = this.configuredBalance ? hass.states[this.configuredBalance] :
+      hass.states[this.balanceId] ??
       Object.values(hass.states).find(entity => entity.attributes.lahems2_view === "energy_balance");
     this.balanceId = balance?.entity_id;
     const watched = [balance, ...[ECO_MODE, ECO_AUTOMATION, ECO_FORECAST, ECO_SOC, ECO_POWER, ECO_STATUS, PRICES,
@@ -259,6 +289,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       ...(balance?.attributes.batteries ?? []).map(battery => battery.soc_entity_id),
       hass.states[ECO_MODE] && hass.states[ECO_SOC] ? ECO_SOC : null,
     ].filter(Boolean))];
+    if ((this.chart.hidden || this.overviewPage.hidden) && this.dashboardSection) return;
     if (ids.length && this.isConnected && !this.loading &&
       (ids.join() !== this.historyIds || Date.now() - this.historyAt > 180000)) this.loadHistory(ids);
   }
@@ -300,7 +331,8 @@ class Lahems2BatteryPanel extends HTMLElement {
     const devices = (data.batteries ?? []).map((battery, index) => {
       const id = battery.soc_entity_id;
       const device = hass.devices?.[hass.entities?.[id]?.device_id];
-      const eco = [id, battery.power_entity_id, battery.controller].some(value => /ecoflow/i.test(value ?? ""));
+      const eco = [id, battery.power_entity_id, battery.controller, battery.name, device?.manufacturer]
+        .some(value => /ecoflow/i.test(value ?? ""));
       return {...battery, index, eco, name: battery.name ?? device?.name_by_user ?? device?.name ??
         (eco ? "EcoFlow" : battery.controller || `Battery ${index + 1}`), color: PALETTE[index % PALETTE.length]};
     });
@@ -311,9 +343,21 @@ class Lahems2BatteryPanel extends HTMLElement {
         own_power: numeric(states[ECO_POWER]?.state), own_status: states[ECO_STATUS]?.state,
       });
     }
+    if (this.dashboardSection === "ecoflow") {
+      const ecoDevices = devices.filter(device => device.eco);
+      this.empty.hidden = ecoDevices.length > 0;
+      this.overviewPage.hidden = !this.empty.hidden;
+      if (!this.empty.hidden) {
+        this.empty.textContent = "No EcoFlow battery found. Add it under Configure LAHEMS2 → Home batteries.";
+        return;
+      }
+      devices.splice(0, devices.length, ...ecoDevices);
+    } else {
+      this.empty.hidden = true;
+    }
     if (this.scope !== "all" && !devices.some(device => device.index === this.scope)) this.scope = "all";
     const visible = devices.filter(device => this.scope === "all" || device.index === this.scope);
-    this.tabs.hidden = devices.length < 2;
+    this.tabs.hidden = devices.length < 2 || this.dashboardSection === "grid";
     this.tabs.replaceChildren(...[["all", "All batteries"], ...devices.map(device => [device.index, device.name])]
       .map(([id, label]) => this.button(label, id === this.scope, () => {
         this.scope = id;
@@ -358,7 +402,20 @@ class Lahems2BatteryPanel extends HTMLElement {
       }
       return card;
     }));
-    this.renderControls(states, this.scope === "all" || visible.some(device => device.eco), format);
+    if (!this.dashboardSection || this.dashboardSection === "ecoflow") {
+      this.renderControls(states, this.scope === "all" || visible.some(device => device.eco), format);
+    } else {
+      this.controls.hidden = true;
+    }
+    if (!this.dashboardSection || this.dashboardSection === "grid") {
+      this.renderGrid(data, hass, locale, format);
+    } else {
+      this.phaseMeters.hidden = true;
+    }
+    if (!this.chart.hidden) this.renderChart(visible, data, states, Date.now(), clock, format);
+  }
+
+  renderGrid(data, hass, locale, format) {
     const phases = data.phase_measurements ?? {};
     const meter = data.grid_meter_status;
     this.phaseMeters.hidden = !Object.keys(phases).length && !meter && data.grid_w == null;
@@ -410,7 +467,6 @@ class Lahems2BatteryPanel extends HTMLElement {
         if (notes.some(Boolean)) this.phaseMeters.append(element("p", notes.filter(Boolean).join(" · "), "muted control-notes"));
       }
     }
-    this.renderChart(visible, data, states, Date.now(), clock, format);
   }
 
   renderControls(states, show, format) {

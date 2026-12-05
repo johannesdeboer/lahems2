@@ -7,6 +7,7 @@ from html import escape
 import probatio as vol
 
 from homeassistant import config_entries
+from homeassistant.components import frontend
 from homeassistant.core import callback
 from homeassistant.helpers import selector
 from homeassistant.helpers.http import current_request
@@ -24,6 +25,8 @@ from .const import (
     ENERGY_ROLES,
     FRESHNESS_DEFAULTS,
     HEAT_ROLES,
+    HIDE_LEGACY_DASHBOARDS,
+    LOVELACE_DASHBOARD_PATH,
     MODE,
     METER_RECOVERY_SECONDS,
     PELLET_NUMBERS,
@@ -469,7 +472,25 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         return self.async_show_menu(
             step_id="init",
             menu_options=["energy_import", "area", "heating_source", "pellet_source", "grid", "phase_meter_device", "backup_meter_device",
-                          "solar", "ev_source", "batteries", "shadow_planning"],
+                          "solar", "ev_source", "batteries", "shadow_planning", "dashboard"],
+        )
+
+    async def async_step_dashboard(self, user_input=None):
+        """Switch sidebar entries after importing the editable dashboard."""
+        errors = {}
+        if user_input is not None:
+            if user_input[HIDE_LEGACY_DASHBOARDS] and not frontend.async_panel_exists(
+                self.hass, LOVELACE_DASHBOARD_PATH,
+            ):
+                errors[HIDE_LEGACY_DASHBOARDS] = "dashboard_missing"
+            else:
+                self._replace_settings((HIDE_LEGACY_DASHBOARDS,), user_input)
+                return self._finish()
+        return self._form(
+            "dashboard",
+            {vol.Required(HIDE_LEGACY_DASHBOARDS): selector.BooleanSelector()},
+            user_input or {HIDE_LEGACY_DASHBOARDS: self._previous.get(SETTINGS, {}).get(HIDE_LEGACY_DASHBOARDS, False)},
+            errors,
         )
 
     def _source_values(self, sources, input_key, user_input):

@@ -1,18 +1,22 @@
 """Exercise the setup, Configure and Data Status with Home Assistant Core."""
 
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
+import yaml
 from homeassistant import config_entries
 from homeassistant.components import frontend
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.lahems2.const import (
-    BACKUP, BATTERIES, BINDINGS, DOMAIN, MODE, PRIMARY, RELAY, SETTINGS, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
+    BACKUP, BATTERIES, BINDINGS, DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH,
+    MODE, PRIMARY, RELAY, SETTINGS, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
 from custom_components.lahems2.inputs import Inputs
 from custom_components.lahems2.meter_review import reviews
@@ -78,6 +82,49 @@ async def choose(manager, entry, section):
     result = await manager.async_init(entry.entry_id)
     assert result["type"] == FlowResultType.MENU
     return await manager.async_configure(result["flow_id"], {"next_step_id": section})
+
+
+async def test_import_dashboard_and_hide_legacy_sidebar_without_overwriting_layout(hass, hass_ws_client):
+    """Use Home Assistant storage commands to import, edit and verify the YAML layout."""
+    assert await async_setup_component(hass, "lovelace", {})
+    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {"import_limit_w": 3500}})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = hass.config_entries.options
+    result = await choose(manager, entry, "dashboard")
+    result = await submit(manager, result, "dashboard", {HIDE_LEGACY_DASHBOARDS: True})
+    assert result["errors"] == {HIDE_LEGACY_DASHBOARDS: "dashboard_missing"}
+
+    client = await hass_ws_client(hass)
+    await client.send_json({
+        "id": 1, "type": "lovelace/dashboards/create", "url_path": LOVELACE_DASHBOARD_PATH,
+        "title": "LAHEMS2", "show_in_sidebar": True, "require_admin": False, "mode": "storage",
+    })
+    assert (await client.receive_json())["success"]
+    template = Path(__file__).parents[1] / "custom_components/lahems2/lahems2-dashboard.yaml"
+    config = yaml.safe_load(template.read_text())
+    assert [view["path"] for view in config["views"]] == ["overview", "home-batteries", "energy-shadow", "ecoflow"]
+    config["views"][1]["title"] = "My batteries"
+    await client.send_json({
+        "id": 2, "type": "lovelace/config/save", "url_path": LOVELACE_DASHBOARD_PATH, "config": config,
+    })
+    assert (await client.receive_json())["success"]
+
+    result = await submit(manager, result, "dashboard", {HIDE_LEGACY_DASHBOARDS: True})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert entry.options[SETTINGS]["import_limit_w"] == 3500
+    assert entry.options[SETTINGS][HIDE_LEGACY_DASHBOARDS]
+    panels = hass.data[frontend.DATA_PANELS]
+    assert panels[LOVELACE_DASHBOARD_PATH].sidebar_title == "LAHEMS2"
+    assert not panels["lahems2-overview"].sidebar_title
+    assert not panels["lahems2-batteries"].sidebar_title
+
+    await client.send_json({"id": 3, "type": "lovelace/config", "url_path": LOVELACE_DASHBOARD_PATH})
+    payload = await client.receive_json()
+    assert payload["success"]
+    assert payload["result"] == config
 
 
 async def finish_meter_review(manager, result, action, *, override=False):

@@ -154,6 +154,17 @@ class Lahems2BatteryPanel extends HTMLElement {
       .phase { background: var(--primary-background-color, #f3f6f7); border-radius: 9px; padding: 9px; }
       .phase b, .phase span { display: block; font-size: 12px; overflow-wrap: anywhere; }
       .phase p { font-size: 14px; font-weight: 650; margin: 3px 0; }
+      .coordination-page { display: grid; gap: 14px; }
+      .coordination-page h2 { margin-bottom: 5px; }
+      .coordination-status { margin-top: 14px; font-weight: 650; }
+      .coordination-table { overflow: auto; margin: 10px 0; }
+      table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+      th, td { padding: 8px; border-bottom: 1px solid var(--line); text-align: left; }
+      th { color: var(--muted); font-weight: 550; }
+      .review-card { padding: 12px 0; border-top: 1px solid var(--line); }
+      .review-card:first-of-type { margin-top: 12px; }
+      .review-card p { margin-top: 4px; }
+      .coordination-page .group { margin-top: 10px; }
       @media (max-width: 600px) {
         .chart-header { gap: 10px; }
         .chart-header button, .tabs button { font-size: 12px; }
@@ -168,6 +179,23 @@ class Lahems2BatteryPanel extends HTMLElement {
     overview.href = "/lahems2-overview";
     header.append(this.menu, element("strong", "Home batteries"), overview);
     const main = element("main");
+    const navigation = element("div", null, "tabs");
+    navigation.setAttribute("role", "group");
+    navigation.setAttribute("aria-label", "Home batteries view");
+    this.overviewPage = element("div");
+    this.coordinationPage = element("div", null, "coordination-page");
+    this.coordinationPage.hidden = true;
+    this.coordinationStrategy = "trading";
+    const show = coordination => {
+      this.overviewPage.hidden = coordination;
+      this.coordinationPage.hidden = !coordination;
+      overviewTab.setAttribute("aria-pressed", String(!coordination));
+      coordinationTab.setAttribute("aria-pressed", String(coordination));
+      if (this._hass) this.render();
+    };
+    const overviewTab = this.button("Overview", true, () => show(false));
+    const coordinationTab = this.button("Coordination", false, () => show(true));
+    navigation.append(overviewTab, coordinationTab);
     this.tabs = element("div", null, "group");
     this.tabs.setAttribute("aria-label", "Batteries");
     this.tabs.setAttribute("role", "group");
@@ -192,7 +220,8 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.chart.append(this.chartHeader, this.chartPlot, this.timeline, this.readingValues, this.planNote);
     const details = element("div", null, "details-grid");
     details.append(this.controls, this.phaseMeters);
-    main.append(this.tabs, this.metrics, this.chart, details);
+    this.overviewPage.append(this.tabs, this.metrics, this.chart, details);
+    main.append(navigation, this.overviewPage, this.coordinationPage);
     this.shadowRoot.append(styles, header, main);
   }
 
@@ -294,6 +323,10 @@ class Lahems2BatteryPanel extends HTMLElement {
     const locale = hass.locale?.language ?? hass.language;
     const format = new Intl.NumberFormat(locale, {maximumFractionDigits: 1});
     const clock = new Intl.DateTimeFormat(locale, {hour: "2-digit", minute: "2-digit", timeZone: hass.config.time_zone});
+    if (!this.coordinationPage.hidden) {
+      this.renderCoordination(data, devices, locale, format);
+      return;
+    }
     this.metrics.replaceChildren(...visible.map(device => {
       const card = element("div", null, "metric");
       card.style.setProperty("--ink", device.color);
@@ -407,6 +440,80 @@ class Lahems2BatteryPanel extends HTMLElement {
       settings.append(element("summary", "EcoFlow settings"), fields);
       this.controls.append(settings);
     }
+  }
+
+  renderCoordination(data, devices, locale, format) {
+    const dateTime = new Intl.DateTimeFormat(locale, {
+      weekday: "short", hour: "2-digit", minute: "2-digit", timeZone: this._hass.config.time_zone,
+    });
+    const at = value => value ? dateTime.format(new Date(value)) : "—";
+    const watts = value => value == null ? "—" : `${format.format(value)} W`;
+    const percent = value => `${format.format(value)}%`;
+    const table = (labels, rows) => {
+      const wrapper = element("div", null, "coordination-table");
+      const grid = element("table");
+      const header = grid.createTHead().insertRow();
+      for (const label of labels) {
+        const cell = element("th", label);
+        cell.scope = "col";
+        header.append(cell);
+      }
+      const body = grid.createTBody();
+      for (const row of rows) body.insertRow().append(...row.map(value => element("td", value)));
+      wrapper.append(grid);
+      return wrapper;
+    };
+    const dispatch = element("section");
+    dispatch.append(element("h2", "Joint battery plan"),
+      element("p", "Shadow Mode · Preview for the next full quarter. Positive power charges the battery.", "muted"));
+    const choices = element("div", null, "group");
+    for (const [id, label] of [["trading", "Trading"], ["zero_grid", "Zero grid"]]) {
+      choices.append(this.button(label, this.coordinationStrategy === id, () => {
+        this.coordinationStrategy = id;
+        this.render();
+        this.coordinationPage.querySelector("[aria-pressed=true]")?.focus();
+      }));
+    }
+    dispatch.append(choices);
+    const plan = data.battery_coordination?.[this.coordinationStrategy];
+    dispatch.append(element("p", plan?.status ?? "Waiting for plan", "coordination-status"),
+      element("p", plan?.reason ?? "Configure batteries and forecasts in LAHEMS2.", "muted"));
+    if (plan?.batteries?.length) {
+      dispatch.append(element("p", `${at(plan.start)} → ${at(plan.end)} · Planned EV power ${watts(plan.ev_w)}`, "muted"),
+        table(["Battery", "Measured", "Proposed"], plan.batteries.map(row =>
+          [row.name, watts(row.measured_w), watts(row.target_w)])),
+        table(["Grid", "L1", "L2", "L3"], [[watts(plan.grid_w), ...["l1", "l2", "l3"].map(phase => watts(plan.phase_w[phase]))]]));
+    }
+    const review = element("section");
+    review.append(element("h2", "Forecast accuracy"),
+      element("p", "Trading forecast versus Home Assistant Recorder over the last seven days. Learning uses quarters when measured power followed the plan.", "muted"));
+    const next = data.shadow_plan?.status === "Available" ? data.shadow_plan.intervals?.[0] : null;
+    const results = data.battery_review ?? [];
+    if (!results.some(result => result.samples)) {
+      review.append(element("p", "Waiting for completed forecasts and matching Recorder measurements.", "coordination-status"));
+    }
+    for (const device of devices) {
+      const result = results.find(item => item.soc_entity_id === device.soc_entity_id);
+      if (!result?.samples) continue;
+      const card = element("article", null, "review-card");
+      card.append(element("strong", device.name),
+        element("p", `${result.samples} quarters · Mean absolute error ${format.format(result.mae_pp)} percentage points`));
+      const target = next?.battery_power_w?.[device.index];
+      const raw = soc(next?.battery_end_soc_percent?.[device.index]);
+      const learned = target ? result.learning[target > 0 ? "charge" : "discharge"] : null;
+      if (raw != null && learned?.correction_pp != null) {
+        const adjusted = Math.max(0, Math.min(100, raw + learned.correction_pp));
+        card.append(element("p", `Next quarter · Model ${percent(raw)} · Calibrated estimate ${percent(adjusted)}`));
+      }
+      const samples = result.learning.charge.samples + result.learning.discharge.samples;
+      card.append(element("p", `${samples} comparable quarters · At least 8 per direction are needed to calibrate.`, "muted"),
+        table(["Quarter ended", "Forecast", "Measured", "Error (pp)"], result.recent.map(row => [
+          at(row.end), percent(row.forecast_soc), percent(row.actual_soc),
+          `${row.error_pp > 0 ? "+" : ""}${format.format(row.error_pp)}`,
+        ])));
+      review.append(card);
+    }
+    this.coordinationPage.replaceChildren(dispatch, review);
   }
 
   renderChart(devices, data, states, now, clock, format) {

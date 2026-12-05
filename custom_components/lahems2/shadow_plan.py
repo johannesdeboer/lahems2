@@ -396,6 +396,7 @@ def compare(
             else "Aggregate forecast"
         ),
         "round_trip_efficiency_percent": round_trip_efficiency * 100,
+        "battery_start_soc_percent": [round(100 * battery.start_kwh / battery.capacity_kwh, 3) for battery in batteries],
         "baseline_cost": round(sum(row["baseline_cost"] for row in rows), 4),
         "proposed_cost": round(grid_cost(grid) + pellet_cost, 4) if show_rows else None,
         "pellet_cost": round(pellet_cost, 4) if valid and pellet else None,
@@ -455,6 +456,7 @@ def compare_strategies(*request, **options):
         scenario = compare(*request, objective=key, **options)
         alternatives[key] = {field: scenario[field] for field in (
             "status", "reason", "proposed_cost", "pellet_cost", "intervals", "totals",
+            "battery_start_soc_percent",
         )}
         if "thermal" in scenario:
             alternatives[key]["thermal"] = scenario["thermal"]

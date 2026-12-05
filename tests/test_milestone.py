@@ -482,6 +482,32 @@ async def test_pellet_stove_monitors_multiple_room_sources_without_switch(hass, 
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+async def test_battery_schedule_remains_readable_when_current_power_is_unavailable(hass, household):
+    source = "sensor.sessy_power_schedule"
+    now = datetime.now(UTC)
+    start = now.replace(minute=now.minute // 15 * 15, second=0, microsecond=0) + timedelta(minutes=15)
+    hass.states.async_set(source, "unavailable", {
+        "dynamic_schedule": {start.isoformat(): -650}, "unit_of_measurement": "W",
+    })
+    inputs = Inputs(hass)
+    profile = {BATTERIES: [{
+        BINDINGS: {
+            "battery_power": inputs.bind("sensor.battery_power"),
+            "battery_soc": inputs.bind("sensor.battery_state_of_charge"),
+            "battery_schedule": inputs.bind(source),
+        },
+        "capacity": 5, "schedule_minutes": "15", "schedule_sign": "positive_discharge",
+    }]}
+    snapshot = inputs.snapshot(profile)
+    schedule, = snapshot["energy"]["battery_schedules"]
+    assert snapshot["roles"]["Battery 1 · External power schedule"]["status"] == "Unavailable"
+    assert schedule["entity_id"] == source
+    assert schedule["status"] == "Available"
+    assert schedule["intervals"] == [{
+        "start": start.isoformat(), "end": (start + timedelta(minutes=15)).isoformat(), "power_w": 650,
+    }]
+
+
 async def test_configured_sources_are_read_only_device_entities(hass, household):
     inputs = Inputs(hass)
     indoor = household[1]["living_room_air"]

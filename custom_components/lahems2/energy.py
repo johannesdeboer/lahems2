@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from math import sqrt
 
 from .const import BATTERIES, PHASE_LABELS, PHASE_METER_ROLES, ROLES, SETTINGS
 from .model import numeric_value
@@ -132,6 +133,48 @@ def quarter_hours(rows: object, now: datetime, sign: int) -> tuple[str, list[dic
             result.append({"start": start.isoformat(), "end": end.isoformat(), "power_w": round(weighted, 3)})
         start = end
     return ("Available" if result else "No fully covered quarters"), result
+
+
+def battery_schedule(attributes: Mapping, battery: dict, now: datetime, percent, efficiency) -> dict:
+    """Read an external schedule and project SoC over contiguous covered time."""
+    rows = attributes.get("intervals")
+    if rows is None and "dynamic_schedule" in attributes:
+        schedule = attributes["dynamic_schedule"]
+        minutes = battery.get("schedule_minutes")
+        if minutes not in {"15", "60"}:
+            return {"status": "Choose the controller's 15- or 60-minute interval length", "intervals": []}
+        if not isinstance(schedule, Mapping):
+            return {"status": "Invalid dynamic schedule", "intervals": []}
+        rows = []
+        for key, value in schedule.items():
+            start = timestamp(key.isoformat() if isinstance(key, datetime) else key)
+            power = watts(value, attributes.get("unit_of_measurement", "W"))
+            if start is None or power is None:
+                return {"status": "Invalid dynamic schedule", "intervals": []}
+            rows.append({"start": start.isoformat(), "end": (start + timedelta(minutes=int(minutes))).isoformat(),
+                         "power_w": power})
+    sign = -1 if battery.get("schedule_sign") == "positive_discharge" else 1
+    status, intervals = quarter_hours(rows, now, sign)
+
+    capacity = numeric_value(battery.get("capacity"))
+    efficiency = numeric_value(efficiency)
+    if percent is not None and capacity and capacity > 0 and efficiency and 0 < efficiency <= 100:
+        factor = sqrt(efficiency / 100)
+        covered_until = now
+        energy = percent * capacity / 100
+        for row in intervals:
+            start = timestamp(row["start"])
+            end = timestamp(row["end"])
+            if start > covered_until:
+                break
+            start = max(start, now)
+            power = row["power_w"]
+            change = power * (end - start).total_seconds() / 3_600_000
+            row["start_soc_percent"] = round(energy * 100 / capacity, 3)
+            energy = min(capacity, max(0, energy + change * (factor if change >= 0 else 1 / factor)))
+            row["end_soc_percent"] = round(energy * 100 / capacity, 3)
+            covered_until = end
+    return {"status": status, "intervals": intervals}
 
 
 def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: datetime, meter=None) -> dict:

@@ -350,7 +350,7 @@
       },
       "shadow_planning": {
         "title": "Shadow planning forecasts",
-        "description": "Select a forecast source to override the default.\n\n**Sources used when a field is empty**\n\n- **Household demand** · Recorder history from {household}\n- **Import tariff** · {import}\n- **Export tariff** · {export}\n- **Heat pump demand** · Recorder history from {heat_pump}\n- **Outdoor temperature** · Holds the current reading from {outdoor} constant\n\nConfigure the PV forecast under Solar and the accepted schedule under EV.",
+        "description": "Select a forecast source to override the default.\n\n**Sources used when a field is empty**\n\n- **Household demand** · Recorder history from {household}\n- **Import tariff** · {import}\n- **Export tariff** · {export}\n- **Heat pump demand** · Recorder history from {heat_pump}\n- **Outdoor temperature** · Holds the current reading from {outdoor} constant\n\n**Learning period**\n\nLAHEMS2 uses the past 7 days of Recorder history. Each quarter needs data from 2 comparable weekdays or 2 comparable weekend days. During the first week, the energy plan may start later or cover fewer hours, and heating comparisons appear as enough heat pump readings become available. An explicit forecast can be used immediately if it covers the required quarters.\n\nConfigure the PV forecast under Solar and the accepted schedule under EV.",
         "data": {
           "demand_forecast": "Household demand forecast",
           "import_tariff_forecast": "Import tariff forecast",
@@ -367,7 +367,7 @@
           "export_tariff_forecast": "Use a sensor with timestamped export prices. The configured export price sensor can serve as the source if it provides future quarters.",
           "planning_efficiency_percent": "The same round-trip efficiency applies to all configured batteries in this comparison.",
           "heat_pump_demand_forecast": "Use future space-heating power in watts, already included in household demand. The built-in estimate uses the selected heat pump power meter. Use a meter that measures space heating separately from domestic hot water.",
-          "outdoor_temperature_forecast": "Select a weather entity that provides hourly forecasts, such as Met.no, or a sensor with quarter-hour temperature_c values.",
+          "outdoor_temperature_forecast": "Select a Home Assistant weather entity from any provider that supports hourly forecasts, or a sensor with quarter-hour temperature_c values.",
           "planning_heat_shift": "Uses recorded room temperature, outdoor temperature, and measured space-heating power. The room forecast covers up to six hours in Shadow Mode.",
           "planning_comfort_tolerance_c": "For example, 0.5 gives a comfort band of 19.5 to 20.5 °C at a 20 °C setpoint."
         }

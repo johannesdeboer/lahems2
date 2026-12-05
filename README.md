@@ -297,7 +297,10 @@ It uses grid power plus solar production, less EV and battery charging (with
 discharging counted in the opposite direction). This includes existing heating
 load. An estimate for a quarter needs readings from at least two comparable
 days in the past seven days, using the same local time on weekdays or weekends.
-Select an explicit forecast to override the estimate. A forecast sensor
+In the first week the dashboard shows when LAHEMS2 is still learning. The
+energy plan starts once the next quarter has enough history and may initially
+cover fewer hours. Heating comparisons appear as enough heat pump data becomes
+available. Select an explicit forecast to skip the learning period. A forecast sensor
 provides a list in its `intervals` attribute:
 
 ```yaml
@@ -397,8 +400,8 @@ quarters with a pellet request. Heat from a manual stove or other unmeasured
 sources may affect the model.
 
 Use the space-heating power estimate included in household demand. For
-outdoor temperature, select a weather entity that provides hourly forecasts
-(for example, Met.no) or a forecast sensor with quarter timestamps and a
+outdoor temperature, select any Home Assistant weather entity whose provider
+supports hourly forecasts, or a forecast sensor with quarter timestamps and a
 `temperature_c` field. LAHEMS2 applies each hourly forecast to its four
 quarters. Leave the field empty to hold the current outdoor temperature
 constant. The room forecast covers up to six hours.

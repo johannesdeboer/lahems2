@@ -221,6 +221,17 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             self.profile, snapshot, now, self.hass.config.currency, thermal_context, native_solar,
             household_history=household, heat_pump_history=heating, weather_forecast=weather,
         )
+        demand_note = None
+        if (
+            status != "Learning household demand" and "recorder" in self.hass.config.components
+            and "heat_pump_demand_forecast" not in self.profile.get(BINDINGS, {})
+            and snapshot["roles"][ROLES["heat_pump_power"].label]["entity_id"]
+            and quarter_start_at_or_after(now) not in heating
+        ):
+            demand_note = (
+                "Learning heat pump demand from the past 7 days in Recorder. Heating comparisons need "
+                "2 comparable days of power readings for each quarter. Weekdays and weekends are learned separately."
+            )
         if thermal_context is not None and (request is None or request[-2] is None):
             thermal_note = (
                 "Room temperature forecast needs a heat pump power forecast for the next full quarter "
@@ -239,6 +250,7 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             "proposal": proposal,
             "shadow_plan": self._plan,
             "thermal_note": thermal_note,
+            "demand_note": demand_note,
             "battery_review": self._battery_review,
             "battery_coordination": preview_dispatch(snapshot, self._plan, self.profile.get(SETTINGS, {}), now),
         })
@@ -664,7 +676,7 @@ class EnergyBalance(SnapshotSensor):
     _attr_translation_key = "energy_balance"
     _attr_icon = "mdi:transmission-tower"
     _unrecorded_attributes = frozenset({
-        "external_ev_schedule", "batteries", "shadow_plan", "thermal_note", "battery_review", "battery_coordination",
+        "external_ev_schedule", "batteries", "shadow_plan", "thermal_note", "demand_note", "battery_review", "battery_coordination",
     })
 
     @property
@@ -679,4 +691,5 @@ class EnergyBalance(SnapshotSensor):
             "battery_review": data["battery_review"],
             "battery_coordination": data["battery_coordination"],
             **({"thermal_note": data["thermal_note"]} if data["thermal_note"] else {}),
+            **({"demand_note": data["demand_note"]} if data["demand_note"] else {}),
         }

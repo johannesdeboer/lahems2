@@ -423,6 +423,23 @@ class Inputs:
 
         demand_binding = bindings.get("demand_forecast")
         demand = read(demand_binding, "power_w", nonnegative=True) if demand_binding else household_history or {}
+        start = quarter_start_at_or_after(now)
+        if not demand_binding and start not in demand:
+            if "recorder" not in self.hass.config.components:
+                return "Waiting for forecasts", "Enable Home Assistant Recorder or select a household demand forecast.", None
+            if not self.demand_history_sources(profile, snapshot)[0]:
+                return (
+                    "Waiting for power meters",
+                    "Choose a grid power meter and the power meters for any configured PV, EV and home batteries, "
+                    "or select a household demand forecast.",
+                    None,
+                )
+            return (
+                "Learning household demand",
+                "LAHEMS2 learns from the past 7 days in Recorder. The energy plan starts when the next quarter "
+                "has data from 2 comparable days. Weekdays and weekends are learned separately.",
+                None,
+            )
         heat_pump_binding = bindings.get("heat_pump_demand_forecast")
         heat_pump = read(heat_pump_binding, "power_w", nonnegative=True) if heat_pump_binding else heat_pump_history or {}
         tariffs = []
@@ -477,14 +494,6 @@ class Inputs:
             if phase_binding:
                 phase_series = [read(phase_binding, key) for key in ("l1_w", "l2_w", "l3_w")]
 
-        start = quarter_start_at_or_after(now)
-        if start not in demand and not demand_binding:
-            return (
-                "Waiting for forecasts",
-                "Household demand needs an explicit forecast or two comparable days in Recorder for the next "
-                "quarter. The estimate needs grid power and any configured PV, EV and battery power meters.",
-                None,
-            )
         slots = []
         for index in range(96):
             quarter = start + index * QUARTER

@@ -195,6 +195,7 @@
           "solar": "Solar",
           "ev_source": "EV",
           "batteries": "Home batteries",
+          "battery_control": "Battery controls",
           "shadow_planning": "Shadow planning",
           "dashboard": "Dashboard"
         }
@@ -204,6 +205,31 @@
         "description": "Create a Home Assistant dashboard with URL path **lahems2-home**. Add the JavaScript module resource `/lahems2-assets/lovelace.js`, then import the [dashboard YAML](/lahems2-assets/lahems2-dashboard.yaml) in the dashboard’s raw configuration editor. Open the dashboard and check its views before hiding the two original sidebar entries.",
         "data": {
           "hide_legacy_dashboards": "Hide the original LAHEMS2 and Home batteries sidebar entries"
+        }
+      },
+      "battery_control": {
+        "title": "Battery controls",
+        "description": "Choose a battery to configure. LAHEMS2 sends manual mode requests to the controller you select. Shadow planning continues independently.",
+        "data": {"battery_slot": "Battery"}
+      },
+      "battery_controller": {
+        "title": "Battery controller",
+        "description": "Select your device's mode entity. For an input select helper, select the enabled automation that applies the requested mode to this battery. Confirm that the controller owns the battery and that no other automation sends competing commands.",
+        "data": {
+          "enabled": "Enable manual mode commands for this battery",
+          "entity": "Home Assistant mode entity",
+          "guard": "Automation that applies the mode (required for helpers)"
+        }
+      },
+      "battery_control_modes": {
+        "title": "Map battery modes",
+        "description": "Map each supported mode to the exact controller option. Leave unsupported modes blank. These settings do not send a command.",
+        "data": {
+          "pause": "Pause",
+          "nom": "NoM",
+          "max_buy": "Max charge",
+          "max_sell": "Max discharge",
+          "trading": "Maximise profit"
         }
       },
       "energy_import": {
@@ -419,6 +445,11 @@
       "required_setting": "Enter a value for this battery setting.",
       "invalid_source": "This source is no longer available. Choose a current source.",
       "dashboard_missing": "Create a Home Assistant dashboard at /lahems2-home before hiding the original sidebar entries.",
+      "control_entity_unavailable": "Select a controller that currently reports its available modes.",
+      "control_entity_conflict": "This controller is already mapped to a different battery.",
+      "control_guard_required": "Select the automation that applies the helper's requested mode.",
+      "control_modes_required": "Map at least one supported mode.",
+      "control_modes_conflict": "Choose a different controller option for each mode.",
       "duplicate_battery": "This source is already linked to another battery.",
       "duplicate_battery_schedule": "Use a separate power schedule for each battery.",
       "duplicate_phase_meter": "Use a different entity for each phase measurement.",
@@ -427,6 +458,8 @@
       "storage_used_for_battery": "This EV source is configured as a home battery. Remove that battery from Home batteries before saving the EV."
     },
     "abort": {
+      "no_control_batteries": "Add a battery under Home batteries first.",
+      "control_entity_unavailable": "The controller stopped reporting options. Open Battery controls again when it is available.",
       "settings_changed": "LAHEMS2 settings changed while this screen was open. Open Configure again to continue."
     }
   },

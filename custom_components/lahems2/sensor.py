@@ -18,6 +18,7 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 from homeassistant.util.dt import utcnow
 
+from .battery_control import battery_controls
 from .battery_coordination import preview_dispatch
 from .battery_recorder import BatteryRecorder
 from .battery_review import RECORDER_SETTLE
@@ -180,9 +181,12 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
     @callback
     def _refresh(self, _event=None) -> None:
         snapshot = self._inputs.snapshot(self.profile)
+        controls = battery_controls(self.hass, self.profile.get(BATTERIES, []))
+        snapshot["energy"]["battery_controls"] = controls
         entity_ids = {
             reading["entity_id"] for reading in snapshot["roles"].values() if reading["entity_id"]
         }
+        entity_ids.update(control[key] for control in controls for key in ("entity_id", "guard_id") if control[key])
         if entity_ids != self._watched_ids:
             self._unwatch()
             self._watched_ids = entity_ids
@@ -563,7 +567,7 @@ class EnergyBalance(SnapshotSensor):
     _attr_icon = "mdi:transmission-tower"
     _unrecorded_attributes = frozenset({
         "external_ev_schedule", "batteries", "shadow_plan", "thermal_note", "battery_review", "battery_coordination",
-        "phase_diagnostics", "battery_schedules",
+        "phase_diagnostics", "battery_schedules", "battery_controls",
     })
 
     @property

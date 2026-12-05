@@ -138,6 +138,27 @@ joint LAHEMS2 plan. The limits and restart settings open their Home Assistant
 entity dialogs. The mode buttons invoke the existing EcoFlow automation. The LAHEMS2
 strategy buttons select a preview and do not send battery setpoints.
 
+### Battery coordination and forecast accuracy
+
+Open **Home batteries → Coordination** to compare joint battery setpoints for
+**Trading** or **Zero grid**. The next-quarter preview replaces current
+battery power in the live grid measurement with the proposed setpoints and
+accounts for the accepted EV schedule. The preview holds if live measurements
+are stale, phase assignments or grid limits are missing, or the proposal would
+exceed configured limits. This tab runs in Shadow Mode.
+
+LAHEMS2 freezes the first valid Trading forecast for each upcoming quarter and
+retains up to seven days of those forecasts. It reads actual charge and power
+from Home Assistant Recorder. Include the configured battery sensors in
+Recorder to see comparisons. The accuracy panel shows measured versus forecast
+percentages and mean absolute error in percentage points.
+
+After at least eight comparable quarters per battery and direction, the panel
+shows a separate calibrated next-quarter estimate. It uses the median
+charge-change error from quarters with comparable measured power and caps
+the correction at two percentage points. The dispatch planner continues to use
+the configured battery model.
+
 ### Grid and phase limits
 
 In **Configure → Grid & tariffs**, set the total import and export limits in W

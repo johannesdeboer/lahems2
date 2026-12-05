@@ -18,6 +18,9 @@ from homeassistant.helpers.event import async_track_state_change_event, async_tr
 from homeassistant.helpers.update_coordinator import CoordinatorEntity, DataUpdateCoordinator
 from homeassistant.util.dt import utcnow
 
+from .battery_coordination import preview_dispatch
+from .battery_recorder import BatteryRecorder
+from .battery_review import RECORDER_SETTLE
 from .const import (
     AREA, BACKUP_METER_ROLES, BATTERIES, BINDINGS, DOMAIN, FRESHNESS_DEFAULTS, HEAT_ROLES, MODE, PELLET_ROLES,
     PHASE_METER_MAX_AGE, PHASE_METER_ROLES, PHASE_ROLES, PLAN_ROLES,
@@ -55,6 +58,7 @@ async def async_setup_entry(
 ) -> None:
     """Add the read-only entities for this configuration entry."""
     coordinator = SnapshotCoordinator(hass, entry)
+    await coordinator.battery_recorder.async_load()
     coordinator.start()
     entities = [
         DataStatus(coordinator, entry),
@@ -148,6 +152,10 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         self._thermal_task = None
         self._solar_cache = {}
         self._solar_task = None
+        self.battery_recorder = BatteryRecorder(hass, entry, self.profile)
+        self._battery_review = []
+        self._battery_review_task = None
+        self._battery_review_quarter = None
 
     @callback
     def start(self) -> None:
@@ -184,6 +192,16 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         area = self.profile.get(AREA)
         proposal = propose(snapshot, self.profile.get(SETTINGS, {}), self.hass.config.currency)
         now = utcnow()
+        review_quarter = int((now - RECORDER_SETTLE).timestamp()) // 900
+        if (
+            self.battery_recorder.predictions and snapshot["energy"]["batteries"]
+            and self._battery_review_task is None and review_quarter != self._battery_review_quarter
+        ):
+            self._battery_review_quarter = review_quarter
+            self._battery_review_task = self._entry.async_create_background_task(
+                self.hass, self._compare_battery_forecasts(snapshot["energy"], now),
+                "LAHEMS2 battery forecast review", eager_start=False,
+            )
         native_solar = self._native_solar(now)
         thermal_context, thermal_note = self._thermal_context(snapshot, now)
         status, reason, request = self._inputs.planning_inputs(
@@ -207,6 +225,8 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             "proposal": proposal,
             "shadow_plan": self._plan,
             "thermal_note": thermal_note,
+            "battery_review": self._battery_review,
+            "battery_coordination": preview_dispatch(snapshot, self._plan, self.profile.get(SETTINGS, {}), now),
         })
 
     def _native_solar(self, now):
@@ -318,10 +338,31 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
                     result = {"status": "Unavailable", "reason": "Could not calculate the proposal."}
                 if request == self._plan_request:
                     self._plan = result
-                    self.async_set_updated_data({**self.data, "shadow_plan": result})
-                    return
+                    now = utcnow()
+                    snapshot = self.data["snapshot"]
+                    self.async_set_updated_data({
+                        **self.data, "shadow_plan": result,
+                        "battery_coordination": preview_dispatch(snapshot, result, self.profile.get(SETTINGS, {}), now),
+                    })
+                    try:
+                        if snapshot["energy"]["batteries"]:
+                            await self.battery_recorder.async_freeze(result, snapshot["energy"], now)
+                    except HomeAssistantError:
+                        _LOGGER.exception("Unable to store the LAHEMS2 battery forecast")
+                    if request == self._plan_request:
+                        return
         finally:
             self._plan_task = None
+
+    async def _compare_battery_forecasts(self, energy, now):
+        try:
+            self._battery_review = await self.battery_recorder.async_compare(energy, now)
+        except Exception:
+            _LOGGER.exception("Unable to read Recorder for LAHEMS2 battery forecast review")
+            return
+        finally:
+            self._battery_review_task = None
+        self.async_set_updated_data({**self.data, "battery_review": self._battery_review})
 
 
 class SnapshotSensor(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
@@ -520,7 +561,9 @@ class EnergyBalance(SnapshotSensor):
 
     _attr_translation_key = "energy_balance"
     _attr_icon = "mdi:transmission-tower"
-    _unrecorded_attributes = frozenset({"external_ev_schedule", "batteries", "shadow_plan", "thermal_note"})
+    _unrecorded_attributes = frozenset({
+        "external_ev_schedule", "batteries", "shadow_plan", "thermal_note", "battery_review", "battery_coordination",
+    })
 
     @property
     def native_value(self) -> str:
@@ -531,5 +574,7 @@ class EnergyBalance(SnapshotSensor):
         data = self.coordinator.data
         return {
             **data["snapshot"]["energy"], "shadow_plan": data["shadow_plan"],
+            "battery_review": data["battery_review"],
+            "battery_coordination": data["battery_coordination"],
             **({"thermal_note": data["thermal_note"]} if data["thermal_note"] else {}),
         }

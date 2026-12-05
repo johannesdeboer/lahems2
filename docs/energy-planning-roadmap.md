@@ -56,6 +56,11 @@ This makes the plan available for inspection before it is used in optimisation.
    battery setpoints only through a verified control interface, with an explicit
    opt-in and tests for stale inputs, controller conflicts and fallback. Verify
    stationary battery control on the target hardware before promising automatic enforcement.
+   The Coordination tab now checks the joint next-quarter proposal against live
+   power, charge and grid limits in Shadow Mode. Forecast review uses Recorder
+   readings with frozen predictions. Enabling execution still requires verified
+   EcoFlow and Sessy command paths, ownership transfer from existing
+   automations, and a tested fallback on both devices.
 
 ## Reuse candidates
 

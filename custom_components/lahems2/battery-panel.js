@@ -176,6 +176,8 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.phaseMeters = element("section");
     this.controls = element("section", null, "controls");
     this.chart = element("section", null, "chart-card");
+    this.chartHeader = element("div");
+    this.chartPlot = element("div");
     this.timeline = element("div", null, "timeline");
     const timeLabel = element("label", "Inspect time");
     timeLabel.htmlFor = "battery-time";
@@ -186,6 +188,8 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.timeOutput.setAttribute("for", timeLabel.htmlFor);
     this.timeline.append(timeLabel, this.timeInput, this.timeOutput);
     this.readingValues = element("div", null, "reading-values");
+    this.planNote = element("p", null, "muted plan-note");
+    this.chart.append(this.chartHeader, this.chartPlot, this.timeline, this.readingValues, this.planNote);
     const details = element("div", null, "details-grid");
     details.append(this.controls, this.phaseMeters);
     main.append(this.tabs, this.metrics, this.chart, details);
@@ -533,8 +537,10 @@ class Lahems2BatteryPanel extends HTMLElement {
       this.historyError ? "Charge history unavailable" : null,
     ].filter(Boolean).join(" · ");
     const empty = element("p", "Waiting for charge readings or prices.", "muted");
-    const body = plotted.length ? [legend, chart, this.timeline, this.readingValues] : [empty];
-    this.chart.replaceChildren(heading, ...body, element("p", note, "muted plan-note"));
+    this.chartHeader.replaceChildren(heading);
+    this.chartPlot.replaceChildren(...(plotted.length ? [legend, chart] : [empty]));
+    this.timeline.hidden = this.readingValues.hidden = !plotted.length;
+    this.planNote.textContent = note;
     this.updateInspection();
   }
 

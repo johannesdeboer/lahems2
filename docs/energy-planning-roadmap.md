@@ -1,8 +1,9 @@
 # Energy planning roadmap
 
-LAHEMS2 will optimise heating, stationary batteries and bidirectional EV use
-against the same household energy balance. The first release of this planner
-will compare schedules in Shadow Mode.
+LAHEMS2 compares heating, stationary battery and bidirectional EV flows
+against the same household energy balance. The planning baseline is
+[v0.3.7-beta.10](https://github.com/johannesdeboer/lahems2/releases/tag/v0.3.7-beta.10),
+with joint battery coordination and forecast review in Shadow Mode.
 
 ## Current integration
 
@@ -61,6 +62,21 @@ This makes the plan available for inspection before it is used in optimisation.
    readings with frozen predictions. Enabling execution still requires verified
    EcoFlow and Sessy command paths, ownership transfer from existing
    automations, and a tested fallback on both devices.
+
+## Next release milestones
+
+The [v0.4.0 development plan](v0.4.0-development-plan.md) extends milestones 3
+and 4. v0.4.0 is a proposed release series.
+
+| Order | Work | Roadmap milestone |
+| --- | --- | --- |
+| 1 | Diagnose missing or stale P1 phase values with a valid grid total. Make partial display and the reason per phase clear. Ship independently on v0.3.7 if feasible. | 2 and 3 |
+| 2 | Import one four-view dashboard from YAML into editable Lovelace storage. Migrate LAHEMS2, Home Batteries, Energy Shadow tool and EcoFlow Dashboard. | 3 |
+| 3 | Extend Outlook with battery and fleet power, expected system mode, and per-device schedule provenance. Check and reuse native Sessy forecasts where available. | 3 |
+| 4 | Add capability-based EcoFlow, Sessy and generic HA battery controls. Validate single-writer coordination and opt-in dispatch on hardware. | 4 |
+
+Shadow Mode remains the installation default. Each prerelease handoff includes
+the GitHub draft edit URL for the maintainer to publish.
 
 ## Reuse candidates
 

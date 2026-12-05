@@ -196,6 +196,7 @@
           "ev_source": "EV",
           "batteries": "Home batteries",
           "battery_control": "Battery controls",
+          "fleet_dispatch": "Fleet dispatch",
           "shadow_planning": "Shadow planning",
           "dashboard": "Dashboard"
         }
@@ -211,6 +212,15 @@
         "title": "Battery controls",
         "description": "Choose a battery to configure. LAHEMS2 sends manual mode requests to the controller you select. Shadow planning continues independently.",
         "data": {"battery_slot": "Battery"}
+      },
+      "fleet_dispatch": {
+        "title": "Fleet dispatch",
+        "description": "Use a supervised script that owns all listed batteries, rechecks meter and battery readings before and during the quarter, and returns all batteries to a safe state on expiry or failure. See the LAHEMS2 README for the request and response format.",
+        "data": {
+          "enabled": "Enable manual submission of a joint quarter",
+          "script": "Fleet controller script",
+          "ready": "Fleet controller readiness sensor"
+        }
       },
       "battery_controller": {
         "title": "Battery controller",

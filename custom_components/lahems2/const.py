@@ -11,6 +11,7 @@ AREA = "area"
 BINDINGS = "bindings"
 BATTERIES = "batteries"
 SETTINGS = "settings"
+FLEET_LEASE = f"{DOMAIN}_fleet_lease"
 
 TEMPERATURE_MAX_AGE = "temperature_max_age_minutes"
 TARIFF_MAX_AGE = "tariff_max_age_minutes"

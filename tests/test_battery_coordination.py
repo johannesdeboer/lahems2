@@ -3,7 +3,7 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from custom_components.lahems2.battery_coordination import preview_dispatch
+from custom_components.lahems2.battery_coordination import preview_dispatch, transition_exceeds_limits
 from custom_components.lahems2.battery_review import compare_predictions, freeze_prediction
 from custom_components.lahems2.const import ROLES
 from custom_components.lahems2.recorder_series import RecordedSeries
@@ -99,3 +99,26 @@ def test_dispatch_holds_when_phases_are_visible_while_primary_recovers():
     assert preview_dispatch(values, proposal(NOW), LIMITS, NOW)["trading"] == {
         "status": "Hold", "reason": "The selected grid meter has incomplete live data.",
     }
+
+
+def test_fleet_max_charge_shares_headroom_instead_of_sending_full_power_to_each_battery():
+    values = snapshot()
+    batteries = values["energy"]["batteries"]
+    batteries[0].update(capacity_kwh=5, charge_limit_w=1500, discharge_limit_w=1500)
+    batteries.append({**batteries[0], "name": "Battery 2", "power_w": 0})
+    for role in ("Measured power", "State of charge"):
+        values["roles"][f"Battery 2 · {role}"] = {"last_reported": NOW.isoformat()}
+    plans = preview_dispatch(values, {}, LIMITS, NOW)
+    assert plans["max_buy"]["status"] == "Preview ready"
+    targets = [row["target_w"] for row in plans["max_buy"]["batteries"]]
+    assert targets[0] == targets[1]
+    assert 1390 <= sum(targets) <= 1400
+    assert plans["max_buy"]["phase_w"]["l1"] <= 2000
+    assert [row["target_w"] for row in plans["pause"]["batteries"]] == [0, 0]
+
+
+def test_fleet_rejects_unsafe_partial_transition_even_when_final_net_power_is_unchanged():
+    energy = snapshot()["energy"]
+    energy["batteries"][0]["power_w"] = 1000
+    energy["batteries"].append({**energy["batteries"][0], "power_w": -1000})
+    assert transition_exceeds_limits(energy, [-1000, 1000], 0, {}, (4000, 4000, 2000, 2000))

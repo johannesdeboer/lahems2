@@ -25,6 +25,10 @@ const STYLES = `
     background: var(--primary-background-color, #f2f5f3);
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  :host([embedded]) { height: auto; overflow: visible; background: transparent; }
+  :host([embedded]) main { max-width: none; padding: 0; }
+  :host([embedded]) section { margin-top: 0; }
   header {
     display: flex; align-items: center; gap: 12px; padding: 0 20px; min-height: 56px;
     color: var(--app-header-text-color, var(--primary-text-color, #172421));
@@ -134,10 +138,8 @@ class Lahems2Overview extends HTMLElement {
     header.append(this.menu, element("strong", "LAHEMS2"), this.settings);
     const main = element("main");
     const intro = element("div", undefined, "intro");
-    intro.append(
-      element("h1", "Energy overview"),
-      element("p", "Shadow Mode · Monitoring and planning only", "detail"),
-    );
+    this.operatingMode = element("p", undefined, "detail");
+    intro.append(element("h1", "Energy overview"), this.operatingMode);
     const cards = element("div", undefined, "cards");
     for (const [key, label] of [["flow", "Power now"], ["heat", "Heating"], ["ev", "Electric vehicle"]]) {
       const section = element("section");
@@ -167,6 +169,9 @@ class Lahems2Overview extends HTMLElement {
     this.shadowPlan = element("section", undefined, "shadow-plan");
     this.shadowPlan.hidden = true;
     this.attention = element("section", undefined, "attention");
+    this.header = header;
+    this.intro = intro;
+    this.sections = {overview: cards, schedule, shadow: this.shadowPlan, status: this.attention};
     main.append(intro, cards, this.shadowPlan, schedule, this.attention);
     this.shadowRoot.append(style, header, main);
   }
@@ -175,13 +180,34 @@ class Lahems2Overview extends HTMLElement {
     this.menu.narrow = value;
   }
 
+  setConfig(config) {
+    const section = config.section ?? "overview";
+    if (!Object.hasOwn(this.sections, section)) throw new Error("Choose overview, schedule, shadow or status.");
+    this.dashboardSection = section;
+    this.entityIds = config.entities ?? {};
+    this.setAttribute("embedded", "");
+    this.header.hidden = true;
+    this.intro.hidden = true;
+    for (const [name, node] of Object.entries(this.sections)) node.hidden = name !== section;
+    this.formatKey = undefined;
+    if (this._hass) this.hass = this._hass;
+  }
+
+  static getStubConfig() { return {section: "overview"}; }
+
   set hass(hass) {
+    this._hass = hass;
     this.menu.hass = hass;
     this.settings.hidden = !hass.user?.is_admin;
     const previous = this.sources;
     const sources = {};
     const missing = new Set(VIEWS);
     for (const view of VIEWS) {
+      if (this.entityIds?.[view]) {
+        sources[view] = hass.states[this.entityIds[view]];
+        missing.delete(view);
+        continue;
+      }
       const entity = hass.states[previous[view]?.entity_id];
       if (entity?.attributes.lahems2_view === view) {
         sources[view] = entity;
@@ -208,9 +234,9 @@ class Lahems2Overview extends HTMLElement {
     this.axisClock = new Intl.DateTimeFormat(language, {
       timeZone: hass.config.time_zone, hour: "2-digit", minute: "2-digit",
     });
-    this.renderOverview();
-    this.renderSchedule();
-    this.renderShadowPlan();
+    if (!this.dashboardSection || ["overview", "status"].includes(this.dashboardSection)) this.renderOverview();
+    if (!this.dashboardSection || this.dashboardSection === "schedule") this.renderSchedule();
+    if (!this.dashboardSection || this.dashboardSection === "shadow") this.renderShadowPlan();
   }
 
   quantity(value, unit) {
@@ -237,6 +263,8 @@ class Lahems2Overview extends HTMLElement {
   renderOverview() {
     const {actual, proposed, energy_balance: balance, data_status: status} = this.sources;
     const power = balance?.attributes ?? {};
+    this.operatingMode.textContent = power.live_mode ? "Live Mode · Battery commands available" :
+      "Shadow Mode · Monitoring and planning only";
     const heat = actual?.attributes ?? {};
     const batteries = Array.isArray(power.batteries) ? power.batteries : [];
     this.cards.flow.replaceChildren(this.metrics([
@@ -431,8 +459,14 @@ class Lahems2Overview extends HTMLElement {
   renderShadowPlan() {
     const attributes = this.sources.energy_balance?.attributes;
     const plan = attributes?.shadow_plan;
-    this.shadowPlan.hidden = !plan;
-    if (!plan) return;
+    this.shadowPlan.hidden = !plan && this.dashboardSection !== "shadow";
+    if (!plan) {
+      this.shadowPlanKey = undefined;
+      if (this.dashboardSection === "shadow") this.shadowPlan.replaceChildren(
+        element("p", "LAHEMS2 shadow plan unavailable.", "detail"),
+      );
+      return;
+    }
     const thermalNote = attributes?.thermal_note;
     const demandNote = attributes?.demand_note;
     const strategy = this.planStrategy || "trading";

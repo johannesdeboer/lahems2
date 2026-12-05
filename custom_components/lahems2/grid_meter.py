@@ -7,7 +7,7 @@ from .const import (
     BACKUP_METER_ROLES, DEFAULT_METER_RECOVERY_SECONDS, METER_RECOVERY_SECONDS,
     PHASE_LABELS, PHASE_METER_ROLES, ROLES,
 )
-from .energy import phase_measurements, timestamp, watts
+from .energy import phase_diagnostics, phase_measurements, timestamp, watts
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,7 @@ class MeterSample:
     phases: dict
     grid_stamp: datetime | None
     complete_stamp: datetime | None
+    phase_diagnostics: dict
 
     @property
     def quality(self) -> str:
@@ -46,7 +47,13 @@ def _sample(rows, required, settings, now, prefix=""):
     if grid is not None and settings.get(f"{prefix}grid_positive_export"):
         grid = -grid
 
-    phase_rows = {PHASE_METER_ROLES[key].label: row for key, row in rows.items() if key != "grid_meter"}
+    phase_rows = {}
+    for key, row in rows.items():
+        if key == "grid_meter":
+            continue
+        if row.get("usable") and report(row) is None:
+            row = {**row, "usable": False, "status": "No valid report time"}
+        phase_rows[PHASE_METER_ROLES[key].label] = row
     phases = phase_measurements(phase_rows, settings.get(
         "backup_phase_positive_export" if prefix else "phase_power_positive_export", False
     ))
@@ -63,7 +70,10 @@ def _sample(rows, required, settings, now, prefix=""):
             for phase, values in phases.items()
         )
     )
-    return MeterSample(grid, phases, total_stamp, min(reports) if complete else None)
+    return MeterSample(
+        grid, phases, total_stamp, min(reports) if complete else None,
+        phase_diagnostics(phase_rows, phases, now),
+    )
 
 
 class GridMeterFailover:
@@ -91,7 +101,7 @@ class GridMeterFailover:
         backup_ids = {row["entity_id"] for row in backup_rows.values() if row.get("entity_id")}
         shared_sources = bool(primary_ids & backup_ids)
         if shared_sources:
-            backup = MeterSample(None, {}, None, None)
+            backup = MeterSample(None, {}, None, None, {})
 
         stamp = primary.complete_stamp
         if stamp is None:
@@ -118,11 +128,12 @@ class GridMeterFailover:
         elif primary.grid_w is not None:
             source, selected = "primary", primary
 
-        phases = selected.phases if complete else {}
+        phases = selected.phases if selected else {}
         last_reported = selected.complete_stamp if complete else selected.grid_stamp if selected else None
         return {
             "grid_w": selected.grid_w if selected else None,
             "phase_measurements": phases,
+            "phase_diagnostics": selected.phase_diagnostics if selected else {},
             "grid_meter_status": {
                 "source": source,
                 "entity_id": (
@@ -133,7 +144,7 @@ class GridMeterFailover:
                 "primary_quality": primary.quality,
                 "backup_quality": "shared_sources" if shared_sources else backup.quality,
                 "primary_recovering": self._recovery_started is not None,
-                "phase_data_complete": all(
+                "phase_data_complete": complete and all(
                     phases.get(phase, {}).get(kind) is not None
                     for phase in PHASE_LABELS for kind in ("current_a", "net_power_w")
                 ),

@@ -158,6 +158,9 @@ class Sources:
 
     def _matches_device_role(self, entity_id, key):
         candidate = self.inputs.candidate(entity_id)
+        if key == "battery_schedule":
+            state = self.inputs.hass.states.get(entity_id)
+            return bool(state and {"intervals", "dynamic_schedule"} & state.attributes.keys())
         if key == "ev_connected":
             return candidate.device_class == "plug" or bool(candidate.words & {"plugged", "aangesloten"})
         if key in {"battery_soc", "ev_soc"}:
@@ -165,7 +168,9 @@ class Sources:
                 return False
             return candidate.device_class == "battery" or bool(candidate.words & {"soc", "battery", "batterij"})
         if key.endswith("_power"):
-            return not candidate.words & {"max", "min", "maximum", "minimum", "limit", "setpoint", "scheduled", "target"}
+            return not candidate.words & {
+                "max", "min", "maximum", "minimum", "limit", "setpoint", "schedule", "scheduled", "target",
+            }
         return True
 
     def device_for_source(self, entity_id):

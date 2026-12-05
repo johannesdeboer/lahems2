@@ -31,7 +31,7 @@ from .const import (
     SETTINGS,
     Role,
 )
-from .energy import QUARTER, energy_snapshot, quarter_start_at_or_after
+from .energy import QUARTER, battery_schedule, energy_snapshot, quarter_start_at_or_after
 from .forecast_sources import entsoe_prices, tariff_binding
 from .grid_meter import GridMeterFailover
 from .model import active_temperature, numeric_value
@@ -353,6 +353,20 @@ class Inputs:
         )
         for battery, name in zip(energy["batteries"], names, strict=True):
             battery["name"] = name
+        energy["battery_schedules"] = []
+        for index, (config, battery) in enumerate(zip(profile.get(BATTERIES, []), energy["batteries"], strict=True), 1):
+            source = readings[f"Battery {index} · {BATTERY_ROLES['battery_schedule'].label}"]
+            entity_id = source["entity_id"]
+            state = self.hass.states.get(entity_id) if entity_id and source["status"] in {
+                "Available", "Unavailable", "Unknown", "Moved to a different area", "Entity renamed",
+            } else None
+            forecast = {"status": source["status"], "intervals": []}
+            if state is not None:
+                forecast = battery_schedule(state.attributes, config, now, battery["soc_percent"],
+                                            prefs.get("planning_efficiency_percent", 90))
+            energy["battery_schedules"].append({
+                **forecast, "entity_id": entity_id, "last_reported": source.get("last_reported"),
+            })
         return {
             "energy": energy,
             "roles": readings,

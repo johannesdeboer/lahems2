@@ -83,6 +83,9 @@
         "data": {
           "battery_power": "Measured battery power",
           "battery_soc": "Battery state of charge",
+          "battery_schedule": "External power schedule (optional)",
+          "schedule_sign": "External schedule power sign",
+          "schedule_minutes": "External schedule interval length (for start-only schedules)",
           "capacity": "Usable capacity (kWh)",
           "charge_limit": "Charge limit (W)",
           "discharge_limit": "Discharge limit (W)",
@@ -105,6 +108,7 @@
       "unreadable_relay": "The switch must report On or Off before it can be added.",
       "duplicate_temperature": "Choose a different backup sensor.",
       "invalid_number": "Enter a value within the displayed limits.",
+      "duplicate_battery_schedule": "Use a separate power schedule for each battery.",
       "required_setting": "Enter a value for this battery setting."
     },
     "abort": {
@@ -169,6 +173,9 @@
         "data": {
           "battery_power": "Measured battery power",
           "battery_soc": "Battery state of charge",
+          "battery_schedule": "External power schedule (optional)",
+          "schedule_sign": "External schedule power sign",
+          "schedule_minutes": "External schedule interval length (for start-only schedules)",
           "capacity": "Usable capacity (kWh)",
           "charge_limit": "Charge limit (W)",
           "discharge_limit": "Discharge limit (W)",
@@ -192,8 +199,55 @@
           "solar": "Solar",
           "ev_source": "EV",
           "batteries": "Home batteries",
+          "battery_control": "Battery controls",
+          "fleet_dispatch": "Fleet dispatch",
           "shadow_planning": "Shadow planning",
-          "wood_stove": "Wood stove"
+          "wood_stove": "Wood stove",
+          "dashboard": "Dashboard",
+          "operating_mode": "Operating mode"
+        }
+      },
+      "dashboard": {
+        "title": "LAHEMS2 dashboard",
+        "description": "Create a Home Assistant dashboard with URL path **lahems2-home**. Add the JavaScript module resource `/lahems2-assets/lovelace.js`, then import the [dashboard YAML](/lahems2-assets/lahems2-dashboard.yaml) in the dashboard’s raw configuration editor. Open the dashboard and check its views before hiding the two original sidebar entries.",
+        "data": {
+          "hide_legacy_dashboards": "Hide the original LAHEMS2 and Home batteries sidebar entries"
+        }
+      },
+      "battery_control": {
+        "title": "Battery controls",
+        "description": "Choose a battery to configure. LAHEMS2 sends manual mode requests to the controller you select. Shadow planning continues independently.",
+        "data": {
+          "battery_slot": "Battery"
+        }
+      },
+      "fleet_dispatch": {
+        "title": "Fleet dispatch",
+        "description": "Use a supervised script that owns all listed batteries, rechecks meter and battery readings before and during the quarter, and returns all batteries to a safe state on expiry or failure. See the LAHEMS2 README for the request and response format.",
+        "data": {
+          "enabled": "Enable manual submission of a joint quarter",
+          "script": "Fleet controller script",
+          "ready": "Fleet controller readiness sensor"
+        }
+      },
+      "battery_controller": {
+        "title": "Battery controller",
+        "description": "Select your device's mode entity. For an input select helper, select the enabled automation that applies the requested mode to this battery. Confirm that the controller owns the battery and that no other automation sends competing commands.",
+        "data": {
+          "enabled": "Enable manual mode commands for this battery",
+          "entity": "Home Assistant mode entity",
+          "guard": "Automation that applies the mode (required for helpers)"
+        }
+      },
+      "battery_control_modes": {
+        "title": "Map battery modes",
+        "description": "Map each supported mode to the exact controller option. Leave unsupported modes blank. These settings do not send a command.",
+        "data": {
+          "pause": "Pause",
+          "nom": "NoM",
+          "max_buy": "Max charge",
+          "max_sell": "Max discharge",
+          "trading": "Maximise profit"
         }
       },
       "energy_import": {
@@ -413,6 +467,13 @@
           "wood_price_per_kg": "Use the same currency as the electricity tariff. The stove is a manual heat source.",
           "wood_useful_heat_kwh_per_kg": "Enter delivered heat after stove losses. The comparison estimates fuel cost for the same useful heat."
         }
+      },
+      "operating_mode": {
+        "title": "Operating mode",
+        "description": "Shadow Mode monitors and plans. Live Mode allows mapped battery commands and reviewed fleet dispatch. An accepted fleet request remains under its controller until expiry. Saving this setting never sends a device command.",
+        "data": {
+          "operating_mode": "Mode"
+        }
       }
     },
     "error": {
@@ -424,13 +485,22 @@
       "invalid_number": "Enter a value within the displayed limits.",
       "required_setting": "Enter a value for this setting.",
       "invalid_source": "This source is no longer available. Choose a current source.",
+      "dashboard_missing": "Create a Home Assistant dashboard at /lahems2-home before hiding the original sidebar entries.",
+      "control_entity_unavailable": "Select a controller that currently reports its available modes.",
+      "control_entity_conflict": "This controller is already mapped to a different battery.",
+      "control_guard_required": "Select the automation that applies the helper's requested mode.",
+      "control_modes_required": "Map at least one supported mode.",
+      "control_modes_conflict": "Choose a different controller option for each mode.",
       "duplicate_battery": "This source is already linked to another battery.",
+      "duplicate_battery_schedule": "Use a separate power schedule for each battery.",
       "duplicate_phase_meter": "Use a different entity for each phase measurement.",
       "shared_meter_source": "Choose separate entities for the primary and backup meter.",
       "storage_used_for_ev": "This source is already used by the EV. Choose another source.",
       "storage_used_for_battery": "This EV source is configured as a home battery. Remove that battery from Home batteries before saving the EV."
     },
     "abort": {
+      "no_control_batteries": "Add a battery under Home batteries first.",
+      "control_entity_unavailable": "The controller stopped reporting options. Open Battery controls again when it is available.",
       "settings_changed": "LAHEMS2 settings changed while this screen was open. Open Configure again to continue."
     }
   },

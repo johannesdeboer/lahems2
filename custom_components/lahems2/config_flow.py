@@ -7,11 +7,14 @@ from html import escape
 import probatio as vol
 
 from homeassistant import config_entries
+from homeassistant.components import frontend
 from homeassistant.core import callback
 from homeassistant.helpers import selector
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.http import current_request
 from homeassistant.util.dt import utcnow
 
+from .battery_control import CONTROL, MODES, SELECT_DOMAINS, mode_options
 from .const import (
     AREA,
     BACKUP,
@@ -24,7 +27,13 @@ from .const import (
     ENERGY_ROLES,
     FRESHNESS_DEFAULTS,
     HEAT_ROLES,
+    HIDE_LEGACY_DASHBOARDS,
+    LOVELACE_DASHBOARD_PATH,
+    LIVE,
     MODE,
+    OPERATING_MODE,
+    SHADOW,
+    live_mode_enabled,
     METER_RECOVERY_SECONDS,
     PELLET_NUMBERS,
     PELLET_ROLES,
@@ -46,6 +55,7 @@ from .const import (
     Role,
 )
 from .energy import timestamp
+from .fleet_dispatch import FLEET
 from .forecast_sources import tariff_binding
 from .inputs import Inputs, matches_role
 from .meter_review import PANEL_PATH, reviews
@@ -360,6 +370,12 @@ class _Wizard:
             vol.Optional("power_sign"): selector.SelectSelector({
                 "options": ["positive_charge", "positive_discharge"], "translation_key": "power_sign",
             }),
+            vol.Optional("schedule_sign"): selector.SelectSelector({
+                "options": ["positive_charge", "positive_discharge"], "translation_key": "power_sign",
+            }),
+            vol.Optional("schedule_minutes"): self._choice({
+                "15": "15 minutes", "60": "60 minutes",
+            }),
             vol.Optional("phase"): self._choice({"unset": "Not confirmed", **PHASES}),
         }
         if not self._section_mode:
@@ -388,6 +404,13 @@ class _Wizard:
                         for index, battery in enumerate(self._profile[BATTERIES]) if index != self._battery_index
                     ):
                         errors["battery_power"] = "duplicate_battery"
+                if "battery_schedule" in bindings:
+                    schedule = self._inputs.entity_id(bindings["battery_schedule"])
+                    for index, battery in enumerate(self._profile[BATTERIES]):
+                        other = battery[BINDINGS].get("battery_schedule")
+                        if index != self._battery_index and other and self._inputs.entity_id(other) == schedule:
+                            errors["battery_schedule"] = "duplicate_battery_schedule"
+                            break
                 if not errors:
                     battery = {
                         **previous,
@@ -396,6 +419,11 @@ class _Wizard:
                         "power_sign": user_input["power_sign"],
                         "phase": user_input.get("phase", previous.get("phase", "unset")),
                     }
+                    battery.pop("schedule_minutes", None)
+                    if "schedule_minutes" in user_input:
+                        battery["schedule_minutes"] = user_input["schedule_minutes"]
+                    if "schedule_sign" in user_input:
+                        battery["schedule_sign"] = user_input["schedule_sign"]
                     if self._section_mode and existing:
                         self._profile[BATTERIES][self._battery_index] = battery
                     else:
@@ -413,6 +441,9 @@ class _Wizard:
             key: value for key, value in previous.items() if key != BINDINGS
         }
         values.update(self._suggestions)
+        if existing and "battery_schedule" not in values:
+            device = self._sources.device_for_source(values.get("battery_power"))
+            values.update(self._sources.device_defaults(device, ("battery_schedule",)))
         return self._form(
             "battery", fields, user_input if user_input is not None else values,
             errors, {"number": str(self._battery_index + 1),
@@ -472,8 +503,37 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         self._sources = await Sources.load(self._inputs)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["energy_import", "area", "heating_source", "pellet_source", "wood_stove", "grid", "phase_meter_device", "backup_meter_device",
-                          "solar", "ev_source", "batteries", "shadow_planning"],
+            menu_options=["operating_mode", "energy_import", "area", "heating_source", "pellet_source", "wood_stove", "grid", "phase_meter_device", "backup_meter_device",
+                          "solar", "ev_source", "batteries", "battery_control", "fleet_dispatch", "shadow_planning", "dashboard"],
+        )
+
+    async def async_step_operating_mode(self, user_input=None):
+        """Save the command permission without applying a device action."""
+        if user_input is not None:
+            self._replace_settings((OPERATING_MODE,), user_input)
+            return self._finish()
+        return self._form(
+            "operating_mode",
+            {vol.Required(OPERATING_MODE): self._choice({SHADOW: MODE, LIVE: "Live Mode"})},
+            {OPERATING_MODE: LIVE if live_mode_enabled(self._previous) else SHADOW},
+        )
+
+    async def async_step_dashboard(self, user_input=None):
+        """Switch sidebar entries after importing the editable dashboard."""
+        errors = {}
+        if user_input is not None:
+            if user_input[HIDE_LEGACY_DASHBOARDS] and not frontend.async_panel_exists(
+                self.hass, LOVELACE_DASHBOARD_PATH,
+            ):
+                errors[HIDE_LEGACY_DASHBOARDS] = "dashboard_missing"
+            else:
+                self._replace_settings((HIDE_LEGACY_DASHBOARDS,), user_input)
+                return self._finish()
+        return self._form(
+            "dashboard",
+            {vol.Required(HIDE_LEGACY_DASHBOARDS): selector.BooleanSelector()},
+            user_input or {HIDE_LEGACY_DASHBOARDS: self._previous.get(SETTINGS, {}).get(HIDE_LEGACY_DASHBOARDS, False)},
+            errors,
         )
 
     def _source_values(self, sources, input_key, user_input):
@@ -953,6 +1013,115 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 )
                 return await self.async_step_battery()
         return self._form("battery_source", fields, user_input, errors)
+
+    async def async_step_battery_control(self, user_input=None):
+        names = self._inputs.battery_names(self._saved_batteries)
+        if not names:
+            return self.async_abort(reason="no_control_batteries")
+        options = {str(index): name for index, name in enumerate(names)}
+        errors = {}
+        if user_input is not None:
+            if user_input.get("battery_slot") in options:
+                self._battery_index = int(user_input["battery_slot"])
+                return await self.async_step_battery_controller()
+            errors["battery_slot"] = "invalid_source"
+        return self._form("battery_control", {vol.Required("battery_slot"): self._choice(options)}, user_input, errors)
+
+    async def async_step_fleet_dispatch(self, user_input=None):
+        previous = self._previous.get(SETTINGS, {}).get(FLEET, {})
+        values = {key: self._inputs.entity_id(binding) for key, binding in previous.items()}
+        values["enabled"] = bool(previous)
+        fields = {
+            vol.Required("enabled"): selector.BooleanSelector(),
+            vol.Optional("script"): selector.EntitySelector({"filter": [{"domain": "script"}]}),
+            vol.Optional("ready"): selector.EntitySelector({"filter": [{"domain": "binary_sensor"}]}),
+        }
+        errors = {}
+        if user_input is not None:
+            bindings = {}
+            if user_input["enabled"]:
+                for key, domain in (("script", "script"), ("ready", "binary_sensor")):
+                    entity_id = user_input.get(key, "")
+                    candidate = self._inputs.candidate(entity_id)
+                    if not candidate or candidate.disabled or entity_id.partition(".")[0] != domain:
+                        errors[key] = "invalid_entity"
+                    else:
+                        bindings[key] = self._inputs.bind(entity_id)
+            if not errors:
+                self._replace_settings((FLEET,), {FLEET: bindings} if bindings else {})
+                return self._finish()
+        return self._form("fleet_dispatch", fields, user_input if user_input is not None else values, errors)
+
+    async def async_step_battery_controller(self, user_input=None):
+        battery = self._profile[BATTERIES][self._battery_index]
+        previous = battery.get(CONTROL, {})
+        values = {key: self._inputs.entity_id(previous[key]) for key in ("entity", "guard") if previous.get(key)}
+        values["enabled"] = bool(previous.get("enabled"))
+        if "entity" not in values:
+            source = self._inputs.entity_id(battery[BINDINGS]["battery_power"])
+            device = self._sources.device_for_source(source)
+            strategies = [entry.entity_id for entry in er.async_entries_for_device(self._inputs.entities, device)
+                          if not entry.disabled_by and entry.platform == "sessy" and entry.domain == "select"
+                          and entry.translation_key == "battery_strategy"] if device else []
+            if len(strategies) == 1:
+                values["entity"] = strategies[0]
+        fields = {
+            vol.Required("enabled"): selector.BooleanSelector(),
+            vol.Optional("entity"): selector.EntitySelector({"filter": [{"domain": sorted(SELECT_DOMAINS)}]}),
+            vol.Optional("guard"): selector.EntitySelector({"filter": [{"domain": "automation"}]}),
+        }
+        errors = {}
+        if user_input is not None:
+            if not user_input["enabled"]:
+                if previous:
+                    battery[CONTROL] = {**previous, "enabled": False}
+                return self._finish()
+            entity_id = user_input.get("entity", "")
+            options = mode_options(self.hass.states.get(entity_id))
+            candidate = self._inputs.candidate(entity_id)
+            if entity_id.partition(".")[0] not in SELECT_DOMAINS or not candidate or candidate.disabled or not options:
+                errors["entity"] = "control_entity_unavailable"
+            elif any(
+                index != self._battery_index and other.get(CONTROL, {}).get("entity")
+                and self._inputs.entity_id(other[CONTROL]["entity"]) == entity_id
+                for index, other in enumerate(self._profile[BATTERIES])
+            ):
+                errors["entity"] = "control_entity_conflict"
+            guard = user_input.get("guard")
+            if not guard and entity_id.startswith("input_select."):
+                errors["guard"] = "control_guard_required"
+            if guard:
+                candidate = self._inputs.candidate(guard)
+                if not guard.startswith("automation.") or not candidate or candidate.disabled:
+                    errors["guard"] = "invalid_entity"
+            if not errors:
+                self._control_draft = {"enabled": True, "entity": self._inputs.bind(entity_id)}
+                if guard:
+                    self._control_draft["guard"] = self._inputs.bind(guard)
+                self._control_original = previous.get("modes", {}) if values.get("entity") == entity_id else {}
+                return await self.async_step_battery_control_modes()
+        return self._form("battery_controller", fields, user_input if user_input is not None else values, errors)
+
+    async def async_step_battery_control_modes(self, user_input=None):
+        entity_id = self._inputs.entity_id(self._control_draft["entity"])
+        options = mode_options(self.hass.states.get(entity_id))
+        if not options:
+            return self.async_abort(reason="control_entity_unavailable")
+        fields = {vol.Optional(mode): self._choice({option: option for option in options}) for mode in MODES}
+        errors = {}
+        if user_input is not None:
+            modes = {mode: user_input[mode] for mode in MODES if user_input.get(mode)}
+            if not modes:
+                errors["base"] = "control_modes_required"
+            elif any(option not in options for option in modes.values()):
+                errors["base"] = "control_entity_unavailable"
+            elif len(set(modes.values())) != len(modes):
+                errors["base"] = "control_modes_conflict"
+            if not errors:
+                self._profile[BATTERIES][self._battery_index][CONTROL] = {**self._control_draft, "modes": modes}
+                return self._finish()
+        defaults = {mode: option for mode, option in self._control_original.items() if option in options}
+        return self._form("battery_control_modes", fields, user_input if user_input is not None else defaults, errors)
 
     def _finish(self):
         if self._previous != (self.config_entry.options or self.config_entry.data):

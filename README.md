@@ -4,7 +4,16 @@
 
 LAHEMS2 connects Home Assistant measurements for one heating zone, electricity use,
 and optional solar, pellet heat, home batteries, and an EV. The integration provides an English setup wizard and **Data Status**, **Actual**,
-and **Proposed** sensors. It runs in **Shadow Mode** and only reads Home Assistant state.
+and **Proposed** sensors. **Shadow Mode** is the default for monitoring and planning.
+
+## Operating mode
+
+Use **Configure LAHEMS2 → Operating mode** to select **Shadow Mode** or
+**Live Mode**. Live Mode allows administrators to send mapped manual battery
+commands or submit one reviewed quarter to a configured fleet controller.
+Changing modes does not send a device command. On return to Shadow Mode, new
+commands are blocked. A quarter already accepted by an external controller
+remains under that controller until its expiry.
 
 ## Install on a test instance
 
@@ -120,6 +129,37 @@ show recorded SoC, dashed lines show projected SoC, and the amber line shows the
 buy price on a separate scale. Use **Inspect time** to read the values at a
 specific time. EcoFlow controls and live grid phases are below the chart.
 
+Outlook shows a signed power chart under the SoC chart. Positive power means
+charging and negative power means discharging. Use **All batteries** for
+net battery power or select one battery. **Inspect time** shows scheduled
+power per selected battery, total charging and discharging, estimated net
+grid exchange, and the fleet's expected mode for that quarter. A partial
+fleet forecast shows the known subtotal and its coverage. The mode band
+uses **NoM** when the Zero grid preview projects exchange within 50 W of
+zero. The Lovelace card can override this with `nom_tolerance_w`.
+
+### Read a battery controller's own forecast
+
+Under **Configure LAHEMS2 → Home batteries**, open an individual battery and
+select its **External power schedule**. Use **Device schedules** in Outlook
+to view it, including projected SoC when the current SoC and capacity are
+known. That SoC projection stops at the first uncovered interval.
+
+For Sessy, check for **Power Schedule** under the battery device in Home
+Assistant. If it provides the `dynamic_schedule` attribute, confirm your
+controller's 15- or 60-minute interval length and the schedule's power sign.
+The schedule can contain future slots while its current value is unavailable.
+For other providers, use a sensor with an `intervals` attribute containing
+timezone-aware `start`, `end` and signed `power_w` for each interval, as in
+the [external EV schedule format](#read-energy-balance). Select the sign of
+the schedule independently from the measured power sensor. Legacy date-only
+Sessy schedules need a source that supplies timestamped intervals.
+
+Trading, Zero grid and Baseline continue to use LAHEMS2's simulations.
+Device schedules displays the selected controller forecasts. It can estimate
+grid exchange when all batteries have a schedule and a matching household
+baseline is available.
+
 LAHEMS names each battery device after the source device, for example
 **LAHEMS EcoFlow** or **LAHEMS Sessy Top**. If the source device is unnamed,
 the measured power entity provides the name. Duplicate names are
@@ -131,12 +171,96 @@ plan. The planner uses the accepted external EV schedule when the EV is
 connected. Each battery has separate limits, capacity and reserve. When a
 required input is missing, the panel shows why the LAHEMS2 forecast is waiting.
 
-When the existing EcoFlow mode helper and automation are present, the panel
-shows their operating mode buttons for EcoFlow and can display the controller's
-own SoC forecast. EcoFlow can appear in the panel before it is added to the
-joint LAHEMS2 plan. The limits and restart settings open their Home Assistant
-entity dialogs. The mode buttons invoke the existing EcoFlow automation. The LAHEMS2
-strategy buttons select a preview and do not send battery setpoints.
+The panel can display the existing EcoFlow controller’s operating mode and
+SoC forecast before EcoFlow is added to the joint LAHEMS2 plan. The limits and
+restart settings open their Home Assistant entity dialogs. To send a command
+from LAHEMS2, add EcoFlow as a home battery and map its mode helper under
+**Battery controls**. The LAHEMS2 strategy buttons select a preview.
+
+### Manual controls for individual batteries
+
+Open **Configure LAHEMS2 → Battery controls**. Choose a battery, enable
+manual control, and select its Home Assistant mode entity. Map the exact
+controller options you want to expose as **Pause**, **NoM**, **Max charge**,
+**Max discharge**, or **Maximise profit**. Leave unavailable modes blank.
+Each controller entity belongs to one battery. Saving this configuration
+does not send a command.
+
+For Sessy, use the battery's **Power Strategy** select entity. LAHEMS2
+suggests it when the measured power sensor belongs to the same Sessy device.
+Only map strategies offered by the controller. If maximum charge or
+discharge requires changing the separate Sessy Power Setpoint, leave those
+mappings blank. For an existing EcoFlow setup, select
+`input_select.ecoflow_stream_mode` and pair it with the automation that
+applies that helper to the battery. Other Home Assistant controllers can
+use a native select or their own input select with an application automation.
+
+The mapped modes appear on the corresponding battery card. Administrators
+can send one manual request at a time. LAHEMS2 displays the mode the
+controller reports. An input select reports the requested helper value,
+and measured power remains visible alongside it. NoM is blocked if a
+different mapped controller is already in NoM or its current mode cannot
+be verified. Keep other battery-writing automations under the selected
+controller's ownership.
+
+Manual mode requests are available in Live Mode. Shadow Mode continues
+to show planning previews and accepts configuration of controller mappings.
+
+### Coordinated battery dispatch
+
+The **Coordination** card previews **Trading**, **NoM**, **Pause**,
+**Max charge** and **Max discharge** for the next full quarter. Max modes
+allocate available headroom across the batteries using their power, reserve
+and grid limits. NoM previews the existing zero-grid strategy for that
+quarter. V2G Liberty remains in charge of the EV.
+
+An administrator can enable **Configure LAHEMS2 → Fleet dispatch** with a
+supervised Home Assistant script and its readiness binary sensor. In Live Mode,
+when ready, **Submit this quarter to fleet controller** sends one reviewed batch.
+LAHEMS2 checks a fresh snapshot, phase current availability, battery limits,
+and intermediate states in which only some batteries apply their targets.
+The reviewed targets must still match. The script can accept the batch or
+decline it. Acceptance confirms receipt of the request.
+
+The script is specific to the installation and must implement an independent
+watchdog. It receives a `lahems2_request` dictionary with `request_id`,
+`mode`, `start`, `expires_at`, `expected_ev_w`, `limits_w`, and `targets`.
+Targets identify the battery by its measured-power entity and provide
+`target_w` with positive watts for charging. The script must authenticate the
+mapping locally, own those battery controllers, return promptly with
+`request_id` and a boolean `accepted`, and enforce the start and expiry
+times. Before and during the quarter the controller must recheck P1, phase
+current, SoC, EV power and device readback. On a safety failure, partial
+application, cancellation or expiry it must stop the batch and return all
+participating batteries to verified safe control independently of LAHEMS2,
+including on restart. The readiness sensor should be on only when that
+controller and its watchdog are operational. Test the script on your hardware
+before enabling the handoff.
+
+### Fleet test on your Home Assistant installation
+
+On the test build, sign in as an administrator and open
+**Home Batteries → Coordination → Open Fleet test**, or go to
+`/lahems2-fleet-test`. Select **Pause** first and run the test. The panel
+refreshes the LAHEMS2 inputs and shows total/phase readings, EV power,
+battery SoC and measured power, the proposed target and any hold reason.
+It rehearses the batch without calling an HA service or arming a lease.
+
+1. Check that the selected P1 meter reports the total, signed power and
+   current for all three phases. Check that connected EV measurements and
+   the accepted EV schedule agree with V2G Liberty.
+2. Expand **Possible device controls** and match one battery's measured
+   power entity to its controller. Possible controls are suggestions from
+   the same HA device. For a controller whose command entity is listed under
+   another HA device, check its existing dashboard or integration.
+3. Use **Run on current readings** before and after a separately supervised
+   device test. The panel shows the change in measured power from the
+   previous check. **Copy test report** captures both snapshots for comparison.
+   The test panel itself does not change modes or setpoints.
+4. Repeat the rehearsal with NoM or Trading after forecasts are available.
+   The panel reports the status of the live handoff separately. Device-side
+   monitoring, safe stop and expiry still need to be verified on each model
+   before submitting a real quarter.
 
 ### Battery coordination and forecast accuracy
 
@@ -198,10 +322,11 @@ delay (30 seconds by default) under **Backup P1 meter**.
 LAHEMS2 switches profiles when a required primary reading is unavailable or
 stale. It returns after the primary reports a newer complete sample and stays
 valid throughout the recovery delay. A partial profile can supply total power
-for monitoring. Phase values are published together from the selected profile
-when it is complete. If both total readings are unavailable, live grid power is
-unknown. The battery dashboard and Data Status show the active source and
-its health. The LAHEMS2 device list also includes **Primary P1 meter** and
+and usable phase values for monitoring. The battery dashboard shows missing
+phase readings with their reason and report age where available. Coordination
+requires a complete meter profile. If both total readings are unavailable,
+live grid power is unknown. The battery dashboard and Data Status show the
+active source and its health. The LAHEMS2 device list also includes **Primary P1 meter** and
 **Backup P1 meter** for the configured sources, with measurement entities and
 status for each. This monitoring runs in Shadow Mode.
 
@@ -215,6 +340,38 @@ values indicate import. A gap in a selected source ends the verified horizon.
 These are quarter-hour planning limits in Shadow Mode. Live dispatch will
 also need fresh per-phase current and whole-home measurements, verified
 charger and battery mappings, and a stop response when data becomes stale.
+
+## Import the editable LAHEMS2 dashboard
+
+The [dashboard YAML](custom_components/lahems2/lahems2-dashboard.yaml) creates
+four editable tabs in a single Home Assistant dashboard.
+
+1. In **Settings → Dashboards**, add a new dashboard from scratch. Use the
+   title **LAHEMS2**, URL path **lahems2-home**, and enable **Show in sidebar**.
+2. With **Advanced mode** enabled on your Home Assistant profile, open
+   **Settings → Dashboards → Resources** and add `/lahems2-assets/lovelace.js`
+   as a **JavaScript module**. If your resources are configured in YAML, add
+   the module to that resources list instead and reload resources.
+3. Open the new dashboard, enter edit mode, and choose **Raw configuration
+   editor** from the overflow menu. Paste the dashboard YAML and save.
+   The installed integration also serves the template at
+   `/lahems2-assets/lahems2-dashboard.yaml` on your Home Assistant host.
+4. Once all four tabs open, use **Configure LAHEMS2 → Dashboard** to hide the
+   original LAHEMS2 and Home batteries sidebar entries. Their direct links
+   remain available during migration. The separate EcoFlow dashboard can be
+   hidden in Home Assistant once you have copied any layouts you want to keep.
+
+In the visual editor you can move or remove the supplied cards and add your
+own. Edit a LAHEMS2 card's `section` in its YAML configuration to change what
+it displays. The cards discover LAHEMS2 sensors by their role, including after
+entity renames. To choose a specific sensor, set `entity` on a battery card
+or use the relevant keys in `entities` on an overview card: `actual`,
+`proposed`, `energy_balance` and `data_status`. Integration upgrades update
+the template. The imported dashboard and your layout changes stay in
+Home Assistant.
+
+The EcoFlow tab displays configured EcoFlow batteries and reuses the existing
+EcoFlow mode helper, automation and controller forecast when available.
 
 ## Open the LAHEMS2 dashboard
 

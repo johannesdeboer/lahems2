@@ -3,12 +3,18 @@
 from dataclasses import dataclass
 
 DOMAIN = "lahems2"
+LOVELACE_DASHBOARD_PATH = "lahems2-home"
+HIDE_LEGACY_DASHBOARDS = "hide_legacy_dashboards"
 MODE = "Shadow Mode"
+OPERATING_MODE = "operating_mode"
+SHADOW = "shadow"
+LIVE = "live"
 
 AREA = "area"
 BINDINGS = "bindings"
 BATTERIES = "batteries"
 SETTINGS = "settings"
+FLEET_LEASE = f"{DOMAIN}_fleet_lease"
 
 TEMPERATURE_MAX_AGE = "temperature_max_age_minutes"
 TARIFF_MAX_AGE = "tariff_max_age_minutes"
@@ -86,6 +92,7 @@ BACKUP_METER_ROLES = {
 BATTERY_ROLES = {
     "battery_power": Role("Measured power", device_class=POWER, required=True),
     "battery_soc": Role("State of charge", required=True),
+    "battery_schedule": Role("External power schedule", numeric=False),
 }
 PLAN_ROLES = {
     "demand_forecast": Role("Household demand forecast", numeric=False),
@@ -107,6 +114,16 @@ PELLET_NUMBERS = {
 }
 WOOD_NUMBERS = {"wood_price_per_kg": 0, "wood_useful_heat_kwh_per_kg": 0.01}
 ROLES = ZONE_ROLES | HEAT_ROLES | ENERGY_ROLES | PLAN_ROLES | PELLET_ROLES | PHASE_ROLES | PHASE_METER_ROLES | BACKUP_METER_ROLES
+
+
+def live_mode_enabled(profile):
+    """Allow commands only after the user explicitly selects Live Mode."""
+    return profile.get(SETTINGS, {}).get(OPERATING_MODE) == LIVE
+
+
+def operating_mode_label(profile):
+    return "Live Mode" if live_mode_enabled(profile) else MODE
+
 
 def wood_stove_configured(settings):
     """Recognize saved fuel assumptions, including older configurations."""

@@ -1,4 +1,4 @@
-const PALETTE = ["#159b86", "#c46d28", "#8b64c7", "#4385c5", "#c34679"];
+const PALETTE = ["#218c82", "#9d5bd0", "#ca692b", "#3974cc", "#c34679"];
 const HOUR = 3600000;
 const QUARTER = HOUR / 4;
 const ECO_MODE = "input_select.ecoflow_stream_mode";
@@ -72,26 +72,95 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.strategy = "trading";
     this.history = new Map();
     const styles = element("style", `
-      :host{display:block;height:100%;overflow:auto;color:var(--primary-text-color);background:var(--primary-background-color)}
-      *{box-sizing:border-box}header{min-height:56px;display:flex;align-items:center;gap:12px;padding:0 16px;
-      background:var(--app-header-background-color);color:var(--app-header-text-color)}
-      header strong{font-size:20px} header a{margin-inline-start:auto;color:inherit}
-      main{max-width:1320px;padding:clamp(12px,3vw,30px);margin:auto}h1,h2,p{margin:0}h1{font-size:26px}
-      a{color:var(--link-text-color)} .muted{color:var(--secondary-text-color);line-height:1.55}
-      .hero,.group{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-      .hero{justify-content:space-between;margin-bottom:12px}
-      button{font:inherit;color:inherit;background:var(--card-background-color);border:1px solid var(--divider-color);
-      border-radius:8px;padding:7px 12px;cursor:pointer}
-      button[aria-pressed=true]{border-color:var(--primary-color);box-shadow:inset 0 0 0 1px var(--primary-color)}
-      .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:10px}
-      section,.metric{min-width:0;background:var(--card-background-color);border:1px solid var(--divider-color);
-      border-radius:12px;padding:16px;margin-bottom:10px}
-      .metric{border-inline-start:4px solid var(--ink,var(--divider-color))}.metric b{font-size:23px;display:block;margin:4px 0}
-      .chart{display:block;width:100%;height:auto;min-width:560px}.scroll{overflow-x:auto}
-      .chart text{fill:currentColor;font:13px system-ui}.guide{stroke:currentColor;opacity:.14}.now{opacity:.42}
-      .legend{display:flex;gap:8px 18px;flex-wrap:wrap;margin:8px 0}.legend span::before{content:"";display:inline-block;
-      width:14px;border-top:3px solid var(--ink);margin-inline-end:6px;vertical-align:middle}
-      .legend .dashed::before{border-top-style:dashed}.controls .group{margin:10px 0}
+      :host {
+        display: block; height: 100%; overflow: auto;
+        color: var(--primary-text-color, #17252d); background: var(--primary-background-color, #f3f6f7);
+        --surface: var(--card-background-color, white);
+        --line: var(--divider-color, #dde5e8);
+        --muted: var(--secondary-text-color, #53676f);
+        --accent: var(--primary-color, #087e83);
+        --forecast: color-mix(in srgb, var(--accent) 6%, var(--surface));
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      header {
+        min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px;
+        background: var(--app-header-background-color, var(--surface));
+        color: var(--app-header-text-color, inherit); border-bottom: 1px solid var(--line);
+      }
+      header strong { font-size: 19px; } header a { margin-inline-start: auto; color: inherit; }
+      main { max-width: 1340px; padding: clamp(14px, 3vw, 36px); margin: auto; }
+      h1, h2, p { margin: 0; }
+      h2 { font-size: 20px; letter-spacing: -.025em; }
+      .muted, small { color: var(--muted); line-height: 1.5; }
+      .tabs, .group, .chart-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .tabs { margin-bottom: 12px; }
+      button {
+        font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line);
+        border-radius: 999px; padding: 8px 13px; cursor: pointer;
+      }
+      button[aria-pressed=true] {
+        background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+        border-color: var(--accent); font-weight: 650;
+      }
+      button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+      button:disabled { opacity: .5; cursor: default; }
+      .metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 12px; }
+      section, .metric {
+        min-width: 0; background: var(--surface); border: 1px solid var(--line);
+        border-radius: 16px; padding: clamp(12px, 2vw, 22px);
+      }
+      .metric { --track: color-mix(in srgb, var(--ink) 13%, var(--surface)); }
+      .battery-name { font-weight: 650; display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+      .battery-name::before { content: ""; flex: 0 0 9px; height: 9px; border-radius: 50%; background: var(--ink); }
+      .charge { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 8px 0; }
+      .charge b { font-size: clamp(22px, 3vw, 34px); letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+      .charge span { font-size: 13px; text-align: right; line-height: 1.4; }
+      .gauge { position: relative; height: 7px; background: var(--track); border-radius: 999px; }
+      .gauge span { display: block; height: 100%; background: var(--ink); border-radius: inherit; }
+      .gauge i { position: absolute; top: -2px; height: 11px; border-inline-start: 2px solid var(--primary-text-color); }
+      .reserve { display: block; margin-top: 5px; font-size: 11px; }
+      .chart-card { margin: 14px 0; }
+      .chart-header { justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+      .chart-header p { margin-top: 3px; }
+      .plan-picker { display: flex; flex-direction: column; gap: 5px; }
+      .chart { display: block; width: 100%; height: auto; }
+      .chart text { fill: var(--muted); font: 12px system-ui; }
+      .chart .period { font-weight: 600; fill: currentColor; }
+      .guide { stroke: var(--line); } .forecast { fill: var(--forecast); }
+      .now, .cursor { stroke: var(--muted); stroke-dasharray: 4 4; }
+      .cursor { stroke: var(--accent); }
+      .legend, .reading-values { display: flex; gap: 8px 16px; flex-wrap: wrap; }
+      .legend { margin: 4px 0 10px; color: var(--muted); font-size: 12px; }
+      .legend span::before, .reading-values span::before {
+        content: ""; display: inline-block; width: 14px; border-top: 3px solid var(--ink);
+        margin-inline-end: 6px; vertical-align: middle;
+      }
+      .legend .dashed::before, .reading-values .dashed::before { border-top-style: dashed; }
+      .timeline { display: grid; grid-template-columns: auto minmax(100px, 1fr) auto; gap: 10px; align-items: center; }
+      .timeline label, .timeline output { font-size: 12px; color: var(--muted); }
+      .timeline input { width: 100%; margin: 0; accent-color: var(--accent); }
+      .reading-values { min-height: 34px; padding: 8px 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+      .plan-note { border-top: 1px solid var(--line); padding-top: 10px; font-size: 12px; }
+      .details-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,390px),1fr)); gap: 12px; }
+      .details-grid section { align-self: start; }
+      .details-grid h2 { margin-bottom: 10px; }
+      .controls .group { margin-bottom: 8px; }
+      .control-notes { margin-top: 8px; font-size: 12px; }
+      .settings-list { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
+      summary { cursor: pointer; font-weight: 550; }
+      .settings-list .group { margin-top: 10px; }
+      .phase-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 12px 0; }
+      .phase { background: var(--primary-background-color, #f3f6f7); border-radius: 9px; padding: 9px; }
+      .phase b, .phase span { display: block; font-size: 12px; overflow-wrap: anywhere; }
+      .phase p { font-size: 14px; font-weight: 650; margin: 3px 0; }
+      @media (max-width: 600px) {
+        .chart-header { gap: 10px; }
+        .chart-header button, .tabs button { font-size: 12px; }
+        .metrics { grid-template-columns: repeat(auto-fit,minmax(min(100%,145px),1fr)); }
+        .charge { flex-direction: column; align-items: flex-start; gap: 0; }
+        .charge span { text-align: left; }
+      }
     `);
     this.menu = element("ha-menu-button");
     const header = element("header");
@@ -101,14 +170,41 @@ class Lahems2BatteryPanel extends HTMLElement {
     const main = element("main");
     this.tabs = element("div", null, "group");
     this.tabs.setAttribute("aria-label", "Batteries");
-    const hero = element("div", null, "hero");
-    hero.append(element("h1", "Battery overview"), this.tabs);
+    this.tabs.setAttribute("role", "group");
+    this.tabs.className = "tabs";
     this.metrics = element("div", null, "metrics");
     this.phaseMeters = element("section");
     this.controls = element("section", null, "controls");
-    this.chart = element("section");
-    main.append(hero, this.metrics, this.phaseMeters, this.controls, this.chart);
+    this.chart = element("section", null, "chart-card");
+    this.timeline = element("div", null, "timeline");
+    const timeLabel = element("label", "Inspect time");
+    timeLabel.htmlFor = "battery-time";
+    this.timeInput = element("input");
+    Object.assign(this.timeInput, {type: "range", id: timeLabel.htmlFor, min: 0, max: 96, step: 1, value: 20});
+    this.timeInput.addEventListener("input", () => this.updateInspection());
+    this.timeOutput = element("output");
+    this.timeOutput.setAttribute("for", timeLabel.htmlFor);
+    this.timeline.append(timeLabel, this.timeInput, this.timeOutput);
+    this.readingValues = element("div", null, "reading-values");
+    const details = element("div", null, "details-grid");
+    details.append(this.controls, this.phaseMeters);
+    main.append(this.tabs, this.metrics, this.chart, details);
     this.shadowRoot.append(styles, header, main);
+  }
+
+  connectedCallback() {
+    this.resize = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      if (width > 0 && width !== this.chartWidth) {
+        this.chartWidth = width;
+        if (this._hass) this.render();
+      }
+    });
+    this.resize.observe(this.chart);
+  }
+
+  disconnectedCallback() {
+    this.resize?.disconnect();
   }
 
   set narrow(value) { this.menu.narrow = value; }
@@ -184,53 +280,82 @@ class Lahems2BatteryPanel extends HTMLElement {
     }
     if (this.scope !== "all" && !devices.some(device => device.index === this.scope)) this.scope = "all";
     const visible = devices.filter(device => this.scope === "all" || device.index === this.scope);
+    this.tabs.hidden = devices.length < 2;
     this.tabs.replaceChildren(...[["all", "All batteries"], ...devices.map(device => [device.index, device.name])]
-      .map(([id, label]) => this.button(label, id === this.scope, () => {this.scope = id; this.render();})));
+      .map(([id, label]) => this.button(label, id === this.scope, () => {
+        this.scope = id;
+        this.render();
+        this.tabs.querySelector("[aria-pressed=true]")?.focus();
+      })));
     const locale = hass.locale?.language ?? hass.language;
     const format = new Intl.NumberFormat(locale, {maximumFractionDigits: 1});
     const clock = new Intl.DateTimeFormat(locale, {hour: "2-digit", minute: "2-digit", timeZone: hass.config.time_zone});
     this.metrics.replaceChildren(...visible.map(device => {
       const card = element("div", null, "metric");
       card.style.setProperty("--ink", device.color);
-      const power = device.power_w;
-      const flow = device.own_power != null ? [device.own_status, `${format.format(device.own_power)} W`].filter(Boolean).join(" · ") :
-        power == null ? "Power unavailable" :
-        `${power > 30 ? "Charging" : power < -30 ? "Discharging" : "Idle"} · ${format.format(Math.abs(power))} W`;
-      card.append(element("span", device.name), element("b", device.soc_percent == null ? "SoC unavailable" :
-        `${format.format(device.soc_percent)}%`), element("p", flow, "muted"));
+      const power = numeric(device.power_w);
+      const level = soc(device.soc_percent);
+      const reserve = soc(device.reserve_percent);
+      const flow = device.own_power != null
+        ? [device.own_status, `${format.format(device.own_power)} W`].filter(Boolean).join(" · ")
+        : power == null ? "Power unavailable"
+        : `${power > 30 ? "↓ Charging" : power < -30 ? "↑ Discharging" : "Idle"} · ${format.format(Math.abs(power))} W`;
+      const charge = element("div", null, "charge");
+      charge.append(element("b", level == null ? "—" : `${format.format(level)}%`), element("span", flow));
+      card.append(element("span", device.name, "battery-name"), charge);
+      if (level != null) {
+        const gauge = element("div", null, "gauge");
+        gauge.setAttribute("aria-hidden", "true");
+        const fill = element("span");
+        fill.style.width = `${level}%`;
+        gauge.append(fill);
+        if (reserve != null) {
+          const mark = element("i");
+          mark.style.left = `${reserve}%`;
+          gauge.append(mark);
+        }
+        card.append(gauge);
+      }
+      if (reserve != null || level == null) {
+        card.append(element("small", level == null ? "Charge level unavailable" : `Reserve ${format.format(reserve)}%`, "reserve"));
+      }
       return card;
     }));
     this.renderControls(states, this.scope === "all" || visible.some(device => device.eco), format);
     const phases = data.phase_measurements ?? {};
     const meter = data.grid_meter_status;
-    this.phaseMeters.hidden = !Object.keys(phases).length && !meter;
+    this.phaseMeters.hidden = !Object.keys(phases).length && !meter && data.grid_w == null;
     if (!this.phaseMeters.hidden) {
-      const live = element("div", null, "group");
+      const live = element("div", null, "phase-cards");
       for (const phase of ["l1", "l2", "l3"]) {
         const values = phases[phase];
-        const readings = [
-          values?.current_a != null ? `${format.format(values.current_a)} A` : null,
-          values?.net_power_w != null
-            ? `${format.format(Math.abs(values.net_power_w))} W ${values.net_power_w < 0 ? "export" : "import"}`
-            : null,
-        ].filter(Boolean);
-        live.append(element("p", `${phase.toUpperCase()} · ${readings.join(" · ") || "Unavailable"}`));
+        const card = element("div", null, "phase");
+        const power = values?.net_power_w;
+        const direction = power === 0 ? "Balanced" : power < 0 ? "Export" : "Import";
+        const current = values?.current_a;
+        card.append(element("b", phase.toUpperCase()),
+          element("p", power == null ? "—" : `${format.format(Math.abs(power))} W`),
+          element("span", current == null && power == null ? "Unavailable"
+            : [power == null ? null : direction, current == null ? null : `${format.format(current)} A`].filter(Boolean).join(" · "), "muted"));
+        live.append(card);
       }
-      this.phaseMeters.replaceChildren(element("h2", "Live grid phases"), live);
+      this.phaseMeters.replaceChildren(element("h2", "Live grid"), live);
+      const total = data.grid_w == null ? "" :
+        `${format.format(Math.abs(data.grid_w))} W ${data.grid_w === 0 ? "" : data.grid_w < 0 ? "export" : "import"}`.trim();
+      if (!meter && total) this.phaseMeters.insertBefore(element("p", total, "muted"), live);
       if (meter) {
         const source = {primary: "Primary P1", backup: "Backup P1"}[meter.source] ?? "Meter unavailable";
-        const total = data.grid_w == null ? "" :
-          `${format.format(Math.abs(data.grid_w))} W ${data.grid_w < 0 ? "export" : "import"}`;
         const meterClock = new Intl.DateTimeFormat(locale, {
           hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: hass.config.time_zone,
         });
         const reported = meter.last_reported ? `Reported at ${meterClock.format(new Date(meter.last_reported))}` : "";
         const meterName = hass.states[meter.entity_id]?.attributes?.friendly_name ?? meter.entity_id;
+        this.phaseMeters.insertBefore(element("p", [source, total].filter(Boolean).join(" · "), "muted"), live);
         const notes = [
-          source, meterName, total, meter.source && !Object.keys(phases).length ? "Total power only" : "",
+          meterName, meter.source && !Object.keys(phases).length ? "Total power only" : "",
           meter.primary_recovering ? "Waiting for stable primary reports" : "", reported,
         ];
-        this.phaseMeters.append(element("p", notes.filter(Boolean).join(" · "), "muted"));
+        if (notes.some(Boolean)) this.phaseMeters.append(element("p", notes.filter(Boolean).join(" · "), "muted control-notes"));
       }
     }
     this.renderChart(visible, data, states, Date.now(), clock, format);
@@ -252,7 +377,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       button.disabled = states[ECO_AUTOMATION]?.state !== "on";
       row.append(button);
     }
-    const details = element("div", null, "group");
+    const fields = element("div", null, "group");
     for (const [label, entityId] of ECO_DETAILS) {
       const current = states[entityId];
       if (!current) continue;
@@ -263,14 +388,21 @@ class Lahems2BatteryPanel extends HTMLElement {
       field.type = "button";
       field.onclick = () => this.dispatchEvent(new CustomEvent("hass-more-info",
         {detail: {entityId}, bubbles: true, composed: true}));
-      details.append(field);
+      fields.append(field);
     }
     const prices = [[PRICES, "Buy"], [SELL_PRICES, "Sell"]].flatMap(([id, name]) => {
       const value = currentPrice(states[id]);
       return value == null ? [] : [`${name} ${format.format(value)} ct/kWh`];
     });
-    if (prices.length) details.append(element("p", prices.join(" · "), "muted"));
-    this.controls.replaceChildren(element("h2", "EcoFlow operating mode"), row, status, details);
+    this.controls.replaceChildren(element("h2", "EcoFlow controls"), row, status);
+    if (prices.length) this.controls.append(element("p", prices.join(" · "), "muted control-notes"));
+    if (fields.childElementCount) {
+      const settings = element("details", null, "settings-list");
+      settings.open = this.controlsSettingsOpen;
+      settings.addEventListener("toggle", () => {this.controlsSettingsOpen = settings.open;});
+      settings.append(element("summary", "EcoFlow settings"), fields);
+      this.controls.append(settings);
+    }
   }
 
   renderChart(devices, data, states, now, clock, format) {
@@ -307,63 +439,132 @@ class Lahems2BatteryPanel extends HTMLElement {
       if (priceValues.length && priceValues.at(-1)[0] < time) priceValues.push([time, null]);
       priceValues.push([Math.max(time, start), value], [Math.min(time + QUARTER, end), value]);
     }
-    series.push({name: "Buy price", color: "#e49a17", values: priceValues, step: true, price: true});
+    series.push({name: "Buy price", color: "#bf8312", values: priceValues, step: true, price: true});
     const priceNumbers = priceValues.map(([, value]) => value).filter(value => value != null);
     const low = Math.min(0, ...priceNumbers);
     const high = Math.max(low + 1, 5, ...priceNumbers);
-    const x = t => 58 + 880 * (t - start) / (end - start);
-    const y = percent => 285 - percent * 2.45;
-    const chart = shape("svg", {class: "chart", viewBox: "0 0 1010 332", role: "img", "aria-label": "Battery charge percentage and buy price in cents per kilowatt-hour"});
-    chart.append(shape("text", {x: 22, y: 23}, "SoC (%)"));
-    if (priceNumbers.length) chart.append(shape("text", {x: 998, y: 23, "text-anchor": "end"}, "ct/kWh"));
+    const width = this.chartWidth ?? 980;
+    const compact = width < 560;
+    const left = compact ? 35 : 48;
+    const right = width - (priceNumbers.length ? compact ? 40 : 52 : 14);
+    const top = 43;
+    const bottom = compact ? 205 : 296;
+    const x = time => left + (right - left) * (time - start) / (end - start);
+    const y = percent => bottom - percent * (bottom - top) / 100;
+    const chart = shape("svg", {class: "chart", viewBox: `0 0 ${width} ${bottom + 29}`,
+      role: "img", "aria-label": "Measured and projected battery charge with electricity buy prices"});
+    const plotId = "battery-outlook-plot";
+    const clip = shape("clipPath", {id: plotId});
+    clip.append(shape("rect", {x: left, y: top, width: right - left, height: bottom - top}));
+    chart.append(clip,
+      shape("rect", {class: "forecast", x: x(now), y: top, width: right - x(now), height: bottom - top}),
+      shape("text", {x: left, y: 13}, "Charge"),
+      shape("text", {x: (left + x(now)) / 2, y: 33, "text-anchor": "middle", class: "period"}, "Past"),
+      shape("text", {x: (x(now) + right) / 2, y: 33, "text-anchor": "middle", class: "period"}, "Outlook"));
+    if (priceNumbers.length) chart.append(shape("text", {x: right, y: 13, "text-anchor": "end"}, "Buy price · ct/kWh"));
     for (const tick of [0, 25, 50, 75, 100]) {
-      chart.append(shape("line", {x1: 58, x2: 938, y1: y(tick), y2: y(tick), class: "guide"}),
-        shape("text", {x: 48, y: y(tick) + 4, "text-anchor": "end"}, `${tick}%`));
-      if (priceNumbers.length) chart.append(shape("text", {x: 948, y: y(tick) + 4}, format.format(low + (high - low) * tick / 100)));
+      chart.append(shape("line", {x1: left, x2: right, y1: y(tick), y2: y(tick), class: "guide"}),
+        shape("text", {x: left - 5, y: y(tick) + 4, "text-anchor": "end"}, `${tick}%`));
+      if (priceNumbers.length) chart.append(shape("text", {x: right + 5, y: y(tick) + 4}, format.format(low + (high - low) * tick / 100)));
     }
-    for (const delta of [-5, 0, 5, 10, 15, 19]) {
+    const ticks = compact ? [0, 7, 13, 19] : [-5, 0, 5, 10, 15, 19];
+    for (const delta of ticks) {
       const time = now + delta * HOUR;
-      chart.append(shape("line", {x1: x(time), x2: x(time), y1: 40, y2: 285, class: delta ? "guide" : "guide now"}),
-        shape("text", {x: x(time), y: 310, "text-anchor": "middle"}, delta ? clock.format(time) : "Now"));
+      chart.append(shape("line", {x1: x(time), x2: x(time), y1: top, y2: bottom, class: delta ? "guide" : "now"}),
+        shape("text", {x: x(time), y: bottom + 21, "text-anchor": "middle"}, delta ? clock.format(time) : "Now"));
     }
     const legend = element("div", null, "legend");
+    const plotted = [];
+    const curves = shape("g", {"clip-path": `url(#${plotId})`});
     for (const row of series) {
       const segments = [[]];
       for (const [time, value] of row.values) {
-        if (time < start || time > end || !Number.isFinite(time)) continue;
-        if (value == null) { if (segments.at(-1).length) segments.push([]); continue; }
-        segments.at(-1).push([x(time), y(row.price ? (value - low) * 100 / (high - low) : value)]);
+        if (!Number.isFinite(time)) continue;
+        if (value == null) {
+          if (segments.at(-1).length) segments.push([]);
+        } else {
+          segments.at(-1).push([time, value]);
+        }
       }
-      if (!segments.some(segment => segment.length)) continue;
+      const visibleSegments = segments.filter(part => part.length && part[0][0] <= end && part.at(-1)[0] >= start);
+      if (!visibleSegments.length) continue;
+      plotted.push({...row, segments: visibleSegments});
       const item = element("span", row.name, row.dashed ? "dashed" : "");
       item.style.setProperty("--ink", row.color);
       legend.append(item);
-      for (const segment of segments.filter(part => part.length)) {
-        const path = line(segment, row.step);
-        if (row.fill && segment.length > 1) chart.append(shape("path",
-          {d: `${path}V285H${segment[0][0]}Z`, fill: row.color, opacity: .13}));
-        chart.append(segment.length === 1 ? shape("circle", {cx: segment[0][0], cy: segment[0][1], r: 3, fill: row.color}) :
-          shape("path", {d: path, fill: "none", stroke: row.color, "stroke-width": 2.2, "stroke-dasharray": row.dashed ? "6 4" : "none"}));
+      for (const segment of visibleSegments) {
+        const points = segment.map(([time, value]) => [x(time), y(row.price ? (value - low) * 100 / (high - low) : value)]);
+        const path = line(points, row.step);
+        if (row.fill && points.length > 1) curves.append(shape("path",
+          {d: `${path}V${bottom}H${points[0][0]}Z`, fill: row.color, opacity: .14}));
+        curves.append(points.length === 1 ? shape("circle", {cx: points[0][0], cy: points[0][1], r: 3, fill: row.color}) :
+          shape("path", {d: path, fill: "none", stroke: row.color, "stroke-width": row.price ? 1.8 : 2.4,
+            "stroke-dasharray": row.dashed ? "6 4" : "none", "stroke-linejoin": "round"}));
       }
     }
-    const heading = element("div", null, "hero");
+    const cursor = shape("line", {y1: top, y2: bottom, class: "cursor", "pointer-events": "none"});
+    chart.append(curves, cursor);
+    this.inspection = {start, end, now, plotted, x, cursor, clock, format};
+
+    const heading = element("div", null, "chart-header");
+    const title = element("div");
+    title.append(element("h2", "Battery outlook"), element("p", "5 hours of history · 19 hours ahead", "muted"));
     const strategies = element("div", null, "group");
-    strategies.setAttribute("aria-label", "LAHEMS2 planning preview");
+    strategies.setAttribute("role", "group");
+    strategies.setAttribute("aria-label", "LAHEMS2 plan preview");
     for (const [id, label] of [["trading", "Trading"], ["zero_grid", "Zero grid"], ["baseline", "Baseline"]]) {
-      strategies.append(this.button(label, id === this.strategy, () => {this.strategy = id; this.render();}));
+      strategies.append(this.button(label, id === this.strategy, () => {
+        this.strategy = id;
+        this.render();
+        this.chart.querySelector("[aria-pressed=true]")?.focus();
+      }));
     }
-    heading.append(element("h2", "Battery SoC and electricity price · 24 hours"), strategies);
-    const scroll = element("div", null, "scroll");
-    scroll.append(chart);
+    const planPicker = element("div", null, "plan-picker");
+    planPicker.append(element("small", "Plan preview"), strategies);
+    heading.append(title, planPicker);
     const note = [
-      data.batteries?.length ? scenario?.status || "Waiting for a LAHEMS2 forecast" : "Configure batteries in LAHEMS2 to include them in the joint plan.",
+      data.batteries?.length
+        ? scenario?.status === "Available" ? "LAHEMS2 plan available" : scenario?.status || "Waiting for a LAHEMS2 forecast"
+        : "Add batteries in LAHEMS2 Configure to include them in the joint plan.",
       !intervals.length ? scenario?.reason : null,
       intervals.length ? plan.phase_forecast_method : null,
       devices.some(device => device.index === "ecoflow") ? "EcoFlow uses its own plan until added in LAHEMS2." : null,
       data.ev_schedule_status ? `EV plan: ${data.ev_schedule_status}` : null,
-      this.historyError ? "SoC history unavailable" : null,
+      this.historyError ? "Charge history unavailable" : null,
     ].filter(Boolean).join(" · ");
-    this.chart.replaceChildren(heading, legend, scroll, element("p", note, "muted"));
+    const empty = element("p", "Waiting for charge readings or prices.", "muted");
+    const body = plotted.length ? [legend, chart, this.timeline, this.readingValues] : [empty];
+    this.chart.replaceChildren(heading, ...body, element("p", note, "muted plan-note"));
+    this.updateInspection();
+  }
+
+  updateInspection() {
+    if (!this.inspection) return;
+    const {start, end, now, plotted, x, cursor, clock, format} = this.inspection;
+    const time = start + Number(this.timeInput.value) * (end - start) / Number(this.timeInput.max);
+    cursor.setAttribute("x1", x(time));
+    cursor.setAttribute("x2", x(time));
+    cursor.setAttribute("visibility", time === now ? "hidden" : "visible");
+    const timeLabel = time === now ? "Now" : clock.format(time);
+    this.timeOutput.textContent = timeLabel;
+    this.timeInput.setAttribute("aria-valuetext", timeLabel);
+    const values = plotted.flatMap(row => {
+      const segment = row.segments.findLast(part => {
+        if (part.length === 1) return Math.abs(part[0][0] - time) <= QUARTER / 2;
+        return part[0][0] <= time && time <= part.at(-1)[0];
+      });
+      if (!segment) return [];
+      const next = segment.findIndex(([stamp]) => stamp > time);
+      const [stamp, value] = segment[next > 0 ? next - 1 : segment.length - 1];
+      const estimate = !row.step && next > 0
+        ? value + (segment[next][1] - value) * (time - stamp) / (segment[next][0] - stamp)
+        : value;
+      const reading = element("span", `${row.name} ${format.format(estimate)}${row.price ? " ct/kWh" : "%"}`,
+        row.dashed ? "dashed" : "");
+      reading.style.setProperty("--ink", row.color);
+      return [reading];
+    });
+    this.readingValues.replaceChildren(...(values.length ? values : [element("span", "No reading at this time", "muted")]));
   }
 }
 

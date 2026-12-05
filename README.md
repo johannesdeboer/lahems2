@@ -113,9 +113,12 @@ interpretation of future values to the planner.
 
 Open **Home batteries** in the sidebar or visit `/lahems2-batteries`. The
 panel uses the batteries added under **Configure → Home batteries**. Select
-all batteries or a single unit. The filled lines show recorded SoC, the dashed
-lines show planned SoC per battery, and the amber line shows the buy price on a
-separate scale. The chart covers the last five and next nineteen hours.
+all batteries or a single unit. The battery cards show live state of charge,
+power direction and the configured reserve. The full-width outlook chart marks
+**Now** between the last five hours and the next nineteen hours. Filled lines
+show recorded SoC, dashed lines show projected SoC, and the amber line shows the
+buy price on a separate scale. Use **Inspect time** to read the values at a
+specific time. EcoFlow controls and live grid phases are below the chart.
 
 LAHEMS names each battery device after the source device, for example
 **LAHEMS EcoFlow** or **LAHEMS Sessy Top**. If the source device is unnamed,

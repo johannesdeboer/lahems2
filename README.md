@@ -231,6 +231,31 @@ including on restart. The readiness sensor should be on only when that
 controller and its watchdog are operational. Test the script on your hardware
 before enabling the handoff.
 
+### Fleet test on your Home Assistant installation
+
+On the test build, sign in as an administrator and open
+**Home Batteries → Coordination → Open Fleet test**, or go to
+`/lahems2-fleet-test`. Select **Pause** first and run the test. The panel
+refreshes the LAHEMS2 inputs and shows total/phase readings, EV power,
+battery SoC and measured power, the proposed target and any hold reason.
+It rehearses the batch without calling an HA service or arming a lease.
+
+1. Check that the selected P1 meter reports the total, signed power and
+   current for all three phases. Check that connected EV measurements and
+   the accepted EV schedule agree with V2G Liberty.
+2. Expand **Possible device controls** and match one battery's measured
+   power entity to its controller. Possible controls are suggestions from
+   the same HA device. For a controller whose command entity is listed under
+   another HA device, check its existing dashboard or integration.
+3. Use **Run on current readings** before and after a separately supervised
+   device test. The panel shows the change in measured power from the
+   previous check. **Copy test report** captures both snapshots for comparison.
+   The test panel itself does not change modes or setpoints.
+4. Repeat the rehearsal with NoM or Trading after forecasts are available.
+   The panel reports the status of the live handoff separately. Device-side
+   monitoring, safe stop and expiry still need to be verified on each model
+   before submitting a real quarter.
+
 ### Battery coordination and forecast accuracy
 
 Open **Home batteries → Coordination** to compare joint battery setpoints for

@@ -12,6 +12,7 @@ from homeassistant.helpers.typing import ConfigType
 from .battery_control import websocket_battery_mode
 from .const import HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH, SETTINGS
 from .fleet_dispatch import websocket_fleet_dispatch
+from .fleet_test import PANEL_PATH as FLEET_TEST_PATH, websocket_fleet_test
 from .meter_review import PANEL_PATH, websocket_meter_review
 
 _PLATFORMS = (Platform.SENSOR,)
@@ -21,6 +22,7 @@ _PANELS = (
     ("lahems2-batteries", "lahems2-batteries-panel", "Home batteries",
      "mdi:battery-high", "battery-panel.js"),
     (PANEL_PATH, "lahems2-meter-check-panel", None, None, "meter-panel.js"),
+    (FLEET_TEST_PATH, "lahems2-fleet-test-panel", None, None, "fleet-test-panel.js"),
 )
 _ASSETS = "/lahems2-assets"
 _DASHBOARD_ASSETS = ("lovelace.js", "lahems2-dashboard.yaml")
@@ -35,6 +37,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, websocket_meter_review)
     websocket_api.async_register_command(hass, websocket_battery_mode)
     websocket_api.async_register_command(hass, websocket_fleet_dispatch)
+    websocket_api.async_register_command(hass, websocket_fleet_test)
     return True
 
 
@@ -52,7 +55,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             sidebar_title=None if hide_legacy else title,
             sidebar_icon=None if hide_legacy else icon,
             module_url=f"{_ASSETS}/{filename}",
-            require_admin=path == PANEL_PATH,
+            require_admin=path in {PANEL_PATH, FLEET_TEST_PATH},
         )
     return True
 

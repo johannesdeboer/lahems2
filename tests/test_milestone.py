@@ -21,6 +21,7 @@ from custom_components.lahems2.const import (
 )
 from custom_components.lahems2.battery_control import CONTROL, battery_controls
 from custom_components.lahems2.fleet_dispatch import FLEET, fleet_offers
+from custom_components.lahems2.fleet_test import PANEL_PATH as FLEET_TEST_PATH
 from custom_components.lahems2.inputs import Inputs
 from custom_components.lahems2.meter_review import reviews
 from custom_components.lahems2.thermal import HEAT_SHIFT, ThermalModel
@@ -242,6 +243,11 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
 
     request_id = offers()[1]["zero_grid"]["request_id"]
     assert request_id
+    rehearsal_profile = {SETTINGS: {key: value for key, value in profile[SETTINGS].items() if key != FLEET}}
+    dry_script, dry_offers = fleet_offers(hass, rehearsal_profile, snapshot, previews, now, rehearsal=True)
+    assert dry_script is None
+    assert dry_offers["zero_grid"]["request_id"] != request_id
+    assert dry_offers["zero_grid"]["request"]["targets"] == offers()[1]["zero_grid"]["request"]["targets"]
     client = await hass_ws_client(hass)
     msg = {"type": "lahems2/fleet_dispatch", "mode": "zero_grid", "request_id": request_id}
     with patch.object(entry.runtime_data, "fresh_fleet_offers", side_effect=offers):
@@ -261,6 +267,27 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
         {"power_entity_id": "sensor.battery_a", "target_w": -300},
         {"power_entity_id": "sensor.battery_b", "target_w": -300},
     ]
+
+
+async def test_fleet_test_panel_reads_live_snapshot_without_calling_services(hass, hass_ws_client):
+    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert frontend.async_panel_exists(hass, FLEET_TEST_PATH)
+    client = await hass_ws_client(hass)
+    with patch.object(type(hass.services), "async_call", autospec=True) as calls:
+        await client.send_json({"id": 1, "type": "lahems2/fleet_test", "mode": "pause"})
+        response = await client.receive_json()
+        calls.assert_not_called()
+    report = response["result"]
+    assert report["dry_run"]
+    assert report["mode"] == "Pause"
+    assert report["rehearsal"] == {
+        "passed": False, "reason": "Fresh current readings are required on all phases.", "payload": {},
+    }
+    assert report["preview"]["reason"] == "Configure a home battery first."
+    assert report["live_handoff"]["script"] is None
 
 
 async def finish_meter_review(manager, result, action, *, override=False):

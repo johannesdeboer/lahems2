@@ -21,15 +21,15 @@ FLEET = "fleet_dispatch"
 COMMAND_LOCK = f"{DOMAIN}_battery_mode_lock"
 
 
-def fleet_offers(hass, profile, snapshot, previews, now):
+def fleet_offers(hass, profile, snapshot, previews, now, *, rehearsal=False):
     """Review transfer readiness without issuing a command."""
     settings = profile.get(SETTINGS, {})
     config = settings.get(FLEET, {})
-    if not config:
+    if not config and not rehearsal:
         return None, {mode: {"reason": "Configure Fleet dispatch to submit a quarter.", "request_id": None}
                       for mode in previews}
-    script = _bound_entity(hass, config.get("script"), {"script"})
-    ready = _bound_entity(hass, config.get("ready"), {"binary_sensor"})
+    script = None if rehearsal else _bound_entity(hass, config.get("script"), {"script"})
+    ready = None if rehearsal else _bound_entity(hass, config.get("ready"), {"binary_sensor"})
     state = hass.states.get(ready) if ready else None
     script_state = hass.states.get(script) if script else None
     energy = snapshot["energy"]
@@ -37,9 +37,11 @@ def fleet_offers(hass, profile, snapshot, previews, now):
     controls = battery_controls(hass, profile.get(BATTERIES, []))
     if hass.data.get(FLEET_LEASE, now) > now:
         reason = "A fleet request may still be active. Wait for its expiry."
-    elif not state or state.state != "on":
+    elif not rehearsal and (not state or state.state != "on"):
         reason = "The fleet controller has not confirmed readiness."
-    elif not script_state or script_state.state != "off" or not hass.services.has_service("script", script_state.object_id):
+    elif not rehearsal and (
+        not script_state or script_state.state != "off" or not hass.services.has_service("script", script_state.object_id)
+    ):
         reason = "The fleet dispatch script is unavailable or running."
     elif hass.data.get(PENDING_NOM) or any(
         "nom" in control["modes"] and (control["current"] == "nom" or control["reported_option"] is None)

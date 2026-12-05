@@ -4,7 +4,16 @@
 
 LAHEMS2 connects Home Assistant measurements for one heating zone, electricity use,
 and optional solar, pellet heat, home batteries, and an EV. The integration provides an English setup wizard and **Data Status**, **Actual**,
-and **Proposed** sensors. It runs in **Shadow Mode** and only reads Home Assistant state.
+and **Proposed** sensors. **Shadow Mode** is the default for monitoring and planning.
+
+## Operating mode
+
+Use **Configure LAHEMS2 → Operating mode** to select **Shadow Mode** or
+**Live Mode**. Live Mode allows administrators to send mapped manual battery
+commands or submit one reviewed quarter to a configured fleet controller.
+Changing modes does not send a device command. On return to Shadow Mode, new
+commands are blocked. A quarter already accepted by an external controller
+remains under that controller until its expiry.
 
 ## Install on a test instance
 
@@ -162,12 +171,11 @@ plan. The planner uses the accepted external EV schedule when the EV is
 connected. Each battery has separate limits, capacity and reserve. When a
 required input is missing, the panel shows why the LAHEMS2 forecast is waiting.
 
-When the existing EcoFlow mode helper and automation are present, the panel
-shows their operating mode buttons for EcoFlow and can display the controller's
-own SoC forecast. EcoFlow can appear in the panel before it is added to the
-joint LAHEMS2 plan. The limits and restart settings open their Home Assistant
-entity dialogs. The mode buttons invoke the existing EcoFlow automation. The LAHEMS2
-strategy buttons select a preview and do not send battery setpoints.
+The panel can display the existing EcoFlow controller’s operating mode and
+SoC forecast before EcoFlow is added to the joint LAHEMS2 plan. The limits and
+restart settings open their Home Assistant entity dialogs. To send a command
+from LAHEMS2, add EcoFlow as a home battery and map its mode helper under
+**Battery controls**. The LAHEMS2 strategy buttons select a preview.
 
 ### Manual controls for individual batteries
 
@@ -195,10 +203,8 @@ different mapped controller is already in NoM or its current mode cannot
 be verified. Keep other battery-writing automations under the selected
 controller's ownership.
 
-Shadow Mode simulations and automated dispatch remain independent of
-these manual mode requests. The scheduler does not use this interface to
-set battery power. Existing EcoFlow mode controls stay available until
-you configure its shared controls.
+Manual mode requests are available in Live Mode. Shadow Mode continues
+to show planning previews and accepts configuration of controller mappings.
 
 ### Coordinated battery dispatch
 
@@ -209,8 +215,8 @@ and grid limits. NoM previews the existing zero-grid strategy for that
 quarter. V2G Liberty remains in charge of the EV.
 
 An administrator can enable **Configure LAHEMS2 → Fleet dispatch** with a
-supervised Home Assistant script and its readiness binary sensor. When
-ready, **Submit this quarter to fleet controller** sends one reviewed batch.
+supervised Home Assistant script and its readiness binary sensor. In Live Mode,
+when ready, **Submit this quarter to fleet controller** sends one reviewed batch.
 LAHEMS2 checks a fresh snapshot, phase current availability, battery limits,
 and intermediate states in which only some batteries apply their targets.
 The reviewed targets must still match. The script can accept the batch or

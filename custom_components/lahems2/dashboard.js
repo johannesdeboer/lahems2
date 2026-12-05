@@ -468,13 +468,15 @@ class Lahems2Overview extends HTMLElement {
       return;
     }
     const thermalNote = attributes?.thermal_note;
+    const demandNote = attributes?.demand_note;
     const strategy = this.planStrategy || "trading";
-    const key = JSON.stringify([this.formatKey, plan, thermalNote, strategy]);
+    const key = JSON.stringify([this.formatKey, plan, thermalNote, demandNote, strategy]);
     if (key === this.shadowPlanKey) return;
     this.shadowPlanKey = key;
     this.shadowPlan.replaceChildren(
       element("h2", "Energy strategy"),
     );
+    if (demandNote) this.shadowPlan.append(element("p", demandNote, "detail"));
     if (thermalNote) this.shadowPlan.append(element("p", thermalNote, "detail"));
     if (plan.baseline_cost == null) {
       this.shadowPlan.append(element("p", plan.reason || plan.status, "detail"));

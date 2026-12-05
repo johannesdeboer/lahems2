@@ -445,10 +445,19 @@ Assistant entry and survives integration updates.
 
 ### Compare a stationary battery plan in Shadow Mode
 
-In **Configure → Shadow planning**, select a household demand forecast and
-future import and export prices. LAHEMS2 can reuse the linked tariff sensors
-when their attributes already contain the future prices. Select PV forecasts
-under **Solar** if you have configured solar production. Each forecast sensor
+In **Configure → Shadow planning**, check the sources listed for empty fields.
+LAHEMS2 can reuse the linked tariff sensors when they contain future prices.
+Select PV forecasts under **Solar** if you have configured solar production.
+
+With no household forecast selected, LAHEMS2 estimates demand from Recorder.
+It uses grid power plus solar production, less EV and battery charging (with
+discharging counted in the opposite direction). This includes existing heating
+load. An estimate for a quarter needs readings from at least two comparable
+days in the past seven days, using the same local time on weekdays or weekends.
+In the first week the dashboard shows when LAHEMS2 is still learning. The
+energy plan starts once the next quarter has enough history and may initially
+cover fewer hours. Heating comparisons appear as enough heat pump data becomes
+available. Select an explicit forecast to skip the learning period. A forecast sensor
 provides a list in its `intervals` attribute:
 
 ```yaml
@@ -509,9 +518,11 @@ not model equipment wear or fixed fees.
 
 The **Heating** card shows measured electrical power when you link the heat
 pump meter. Its future electricity use is part of the household demand
-forecast. For quarter-hour detail, add a **Heat pump electrical demand
-forecast** under **Configure → Shadow planning**. This forecast is a subset of
-household demand. It uses the same `power_w` format.
+forecast. For quarter-hour detail, use the Recorder estimate from the configured
+space-heating power meter or select a **Heat pump electrical demand forecast**
+under **Configure → Shadow planning**. Use a meter or forecast for space
+heating only. This power is already included in household demand. An explicit
+forecast uses the same `power_w` format.
 
 In **Configure → Pellet stove**, attach the thermostats and temperature sensors
 in the rooms the stove can heat. The stove appears as its own Home Assistant
@@ -545,19 +556,22 @@ request must be available and off for the forecast. Calibration excludes
 quarters with a pellet request. Heat from a manual stove or other unmeasured
 sources may affect the model.
 
-Supply a dedicated space-heating power forecast included in household demand.
-The optional outdoor forecast uses the same quarter timestamps and a
-`temperature_c` field. Without it, LAHEMS2 holds the current outdoor temperature
-constant and labels that assumption. The room forecast covers up to six hours.
+Use the space-heating power estimate included in household demand. For
+outdoor temperature, select any Home Assistant weather entity whose provider
+supports hourly forecasts, or a forecast sensor with quarter timestamps and a
+`temperature_c` field. LAHEMS2 applies each hourly forecast to its four
+quarters. Leave the field empty to hold the current outdoor temperature
+constant. The room forecast covers up to six hours.
 Temperature and comfort at the end of each quarter are available in the
 dashboard. Price trading can move heat-pump demand up to two hours earlier,
 preserving the forecast electrical energy and checking comfort, grid limits,
 and the available heat-pump power estimated from the calibration period.
 
 The heating cost comparison prices the same estimated useful heat across
-the heat pump, pellets and a manual wood stove. Enter heat-pump COP and pellet
-fuel assumptions under **Pellet stove**, and wood price per kilogram and useful
-heat per kilogram under **Shadow planning**. Wood is an estimate of fuel cost
+the heat pump, pellets and a manual wood stove. Set COP under **Heating** and
+pellet fuel assumptions under **Pellet stove**. Under **Wood stove**, enter the
+price and useful heat per kilogram to add the optional device in Home Assistant.
+Clear both fields to remove it. Wood is an estimate of fuel cost
 for energy-equivalent heating. Room coverage and the stove's heat release over
 time are outside this cost comparison.
 

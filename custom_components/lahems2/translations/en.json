@@ -43,10 +43,12 @@
           "stove_room_temperature": "Stove room temperature",
           "shared_circuit": "The heat sources share a hydraulic circuit",
           "pellet_price_threshold": "Pellet price threshold (currency/kWh of electricity)",
-          "pellet_budget": "Pellet budget (currency)"
+          "pellet_budget": "Pellet budget (currency)",
+          "heat_pump_cop": "Assumed COP of the heat pump being replaced"
         },
         "data_description": {
-          "pellet_heat_request": "Select the switch entity for your heat request, such as an ESPHome relay. LAHEMS2 reads its current state."
+          "pellet_heat_request": "Select the switch entity for your heat request, such as an ESPHome relay. LAHEMS2 reads its current state.",
+          "heat_pump_cop": "Enter useful thermal output divided by electrical input for the space-heating heat pump. Use typical operating conditions."
         }
       },
       "energy": {
@@ -157,10 +159,12 @@
           "stove_room_temperature": "Stove room temperature",
           "shared_circuit": "The heat sources share a hydraulic circuit",
           "pellet_price_threshold": "Pellet price threshold (currency/kWh of electricity)",
-          "pellet_budget": "Pellet budget (currency)"
+          "pellet_budget": "Pellet budget (currency)",
+          "heat_pump_cop": "Assumed COP of the heat pump being replaced"
         },
         "data_description": {
-          "pellet_heat_request": "Select the switch entity for your heat request, such as an ESPHome relay. LAHEMS2 reads its current state."
+          "pellet_heat_request": "Select the switch entity for your heat request, such as an ESPHome relay. LAHEMS2 reads its current state.",
+          "heat_pump_cop": "Enter useful thermal output divided by electrical input for the space-heating heat pump. Use typical operating conditions."
         }
       },
       "battery": {
@@ -198,6 +202,7 @@
           "battery_control": "Battery controls",
           "fleet_dispatch": "Fleet dispatch",
           "shadow_planning": "Shadow planning",
+          "wood_stove": "Wood stove",
           "dashboard": "Dashboard",
           "operating_mode": "Operating mode"
         }
@@ -399,7 +404,7 @@
       },
       "shadow_planning": {
         "title": "Shadow planning forecasts",
-        "description": "Configure future quarter-hour data. Set the PV forecast under Solar and the accepted external schedule under EV when applicable.",
+        "description": "Select a forecast source to override the default.\n\n**Sources used when a field is empty**\n\n- **Household demand** · Recorder history from {household}\n- **Import tariff** · {import}\n- **Export tariff** · {export}\n- **Heat pump demand** · Recorder history from {heat_pump}\n- **Outdoor temperature** · Holds the current reading from {outdoor} constant\n\n**Learning period**\n\nLAHEMS2 uses the past 7 days of Recorder history. Each quarter needs data from 2 comparable weekdays or 2 comparable weekend days. During the first week, the energy plan may start later or cover fewer hours, and heating comparisons appear as enough heat pump readings become available. An explicit forecast can be used immediately if it covers the required quarters.\n\nConfigure the PV forecast under Solar and the accepted schedule under EV.",
         "data": {
           "demand_forecast": "Household demand forecast",
           "import_tariff_forecast": "Import tariff forecast",
@@ -408,21 +413,17 @@
           "heat_pump_demand_forecast": "Heat pump electrical demand forecast",
           "outdoor_temperature_forecast": "Outdoor temperature forecast (optional)",
           "planning_heat_shift": "Compare space-heating schedules using Recorder history",
-          "planning_comfort_tolerance_c": "Allowed room temperature deviation from setpoint (°C)",
-          "wood_price_per_kg": "Wood fuel price per kg (optional)",
-          "wood_useful_heat_kwh_per_kg": "Useful heat from the wood stove (kWh per kg, optional)"
+          "planning_comfort_tolerance_c": "Allowed room temperature deviation from setpoint (°C)"
         },
         "data_description": {
-          "demand_forecast": "Use a sensor with future intervals in watts. Include heating loads and exclude EV power, solar and battery power.",
-          "import_tariff_forecast": "Use a sensor with timestamped prices. When blank, LAHEMS2 checks the configured import price sensor for future intervals.",
-          "export_tariff_forecast": "Use a sensor with timestamped prices. When blank, LAHEMS2 checks the configured export price sensor for future intervals.",
+          "demand_forecast": "Select a sensor with future intervals in watts. Include heating and exclude EV power, solar and battery power. The built-in estimate compares matching weekday or weekend quarters from the past seven days.",
+          "import_tariff_forecast": "Use a sensor with timestamped import prices. The configured import price sensor can serve as the source if it provides future quarters.",
+          "export_tariff_forecast": "Use a sensor with timestamped export prices. The configured export price sensor can serve as the source if it provides future quarters.",
           "planning_efficiency_percent": "The same round-trip efficiency applies to all configured batteries in this comparison.",
-          "heat_pump_demand_forecast": "Use timestamped electrical demand in watts for space heating, already included in the household forecast. For pellet replacement, include only the load that serves spaces the stove can heat.",
-          "outdoor_temperature_forecast": "Use quarter-hour intervals with a temperature_c field. Leave blank to hold the current outdoor temperature constant for the comparison.",
+          "heat_pump_demand_forecast": "Use future space-heating power in watts, already included in household demand. The built-in estimate uses the selected heat pump power meter. Use a meter that measures space heating separately from domestic hot water.",
+          "outdoor_temperature_forecast": "Select a Home Assistant weather entity from any provider that supports hourly forecasts, or a sensor with quarter-hour temperature_c values.",
           "planning_heat_shift": "Uses recorded room temperature, outdoor temperature, and measured space-heating power. The room forecast covers up to six hours in Shadow Mode.",
-          "planning_comfort_tolerance_c": "For example, 0.5 gives a comfort band of 19.5 to 20.5 °C at a 20 °C setpoint.",
-          "wood_price_per_kg": "Use the same currency as the electricity tariff. The stove is a manual heat source.",
-          "wood_useful_heat_kwh_per_kg": "Enter delivered heat after stove losses. The comparison estimates fuel cost for the same useful heat."
+          "planning_comfort_tolerance_c": "For example, 0.5 gives a comfort band of 19.5 to 20.5 °C at a 20 °C setpoint."
         }
       },
       "pellet_source": {
@@ -445,16 +446,26 @@
           "pellet_serves_forecast_load": "Allow the stove to replace the configured heat pump forecast load",
           "pellet_price_per_kg": "Pellet price per kg (Home Assistant currency)",
           "pellet_useful_heat_kwh_per_kg": "Useful heat delivered per kg (kWh/kg)",
-          "pellet_max_output_kw": "Pellet stove heat output available to replace heat pump heat (kW)",
-          "heat_pump_cop": "Assumed COP of the heat pump being replaced"
+          "pellet_max_output_kw": "Pellet stove heat output available to replace heat pump heat (kW)"
         },
         "data_description": {
           "pellet_stock": "For a stove without a hopper sensor, use a Number helper in kg and update it when you check the hopper. Leave blank if stock is unknown. Percent estimates also require full hopper capacity.",
           "pellet_serves_forecast_load": "Enable only if the selected Heat pump electrical demand forecast describes zones the stove can actually heat.",
           "pellet_price_per_kg": "Divide the price paid by the weight in kg. For example, EUR 7.50 for a 15 kg bag is EUR 0.50/kg.",
           "pellet_useful_heat_kwh_per_kg": "Multiply the pellets' net calorific value (kWh/kg) by the stove efficiency. For example, 5.00 kWh/kg × 94% = 4.70 kWh/kg. If the fuel sheet uses MJ/kg, divide by 3.6 first. Count the same heat destinations here as in the output field below.",
-          "pellet_max_output_kw": "Enter the stove's useful heat output available to the rooms or heating circuit in the selected forecast. Use the water-side rating if only heat to the circuit can replace the forecast load. Include direct room heat only where it replaces that load. Use thermal kW from the stove's specification.",
-          "heat_pump_cop": "Enter thermal output divided by electrical input for the heat pump represented by the forecast. Match the outside and supply-water temperatures to typical heating conditions. For example, 8.2 kW of heat from 2.25 kW of electricity gives a COP of about 3.65."
+          "pellet_max_output_kw": "Enter the stove's useful heat output available to the rooms or heating circuit in the selected forecast. Use the water-side rating if only heat to the circuit can replace the forecast load. Include direct room heat only where it replaces that load. Use thermal kW from the stove's specification."
+        }
+      },
+      "wood_stove": {
+        "title": "Wood stove",
+        "description": "Enter both fuel values to add a manual wood stove to the heating cost comparison. Set the heat pump COP under Heating. Clear both values to remove the wood stove.",
+        "data": {
+          "wood_price_per_kg": "Wood fuel price per kg",
+          "wood_useful_heat_kwh_per_kg": "Useful heat from the wood stove (kWh per kg)"
+        },
+        "data_description": {
+          "wood_price_per_kg": "Use the same currency as the electricity tariff. The stove is a manual heat source.",
+          "wood_useful_heat_kwh_per_kg": "Enter delivered heat after stove losses. The comparison estimates fuel cost for the same useful heat."
         }
       },
       "operating_mode": {
@@ -472,7 +483,7 @@
       "unreadable_relay": "The switch must report On or Off before it can be added.",
       "duplicate_temperature": "Choose a different backup sensor.",
       "invalid_number": "Enter a value within the displayed limits.",
-      "required_setting": "Enter a value for this battery setting.",
+      "required_setting": "Enter a value for this setting.",
       "invalid_source": "This source is no longer available. Choose a current source.",
       "dashboard_missing": "Create a Home Assistant dashboard at /lahems2-home before hiding the original sidebar entries.",
       "control_entity_unavailable": "Select a controller that currently reports its available modes.",
@@ -520,6 +531,9 @@
       },
       "pellet_stove": {
         "name": "Stock estimate"
+      },
+      "wood_stove": {
+        "name": "Cost per kWh of useful heat"
       }
     }
   }

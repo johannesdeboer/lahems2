@@ -56,6 +56,7 @@ from .const import (
 )
 from .energy import timestamp
 from .fleet_dispatch import FLEET
+from .forecast_sources import tariff_binding
 from .inputs import Inputs, matches_role
 from .meter_review import PANEL_PATH, reviews
 from .model import numeric_value
@@ -284,18 +285,21 @@ class _Wizard:
             vol.Optional("shared_circuit", default=False): selector.BooleanSelector(),
             vol.Optional("pellet_price_threshold"): _number(),
             vol.Optional("pellet_budget"): _number(0),
+            vol.Optional("heat_pump_cop"): _number(0.01),
         }
         errors = {}
         if user_input is not None:
             bindings, errors = self._validate_bindings(
                 HEAT_ROLES, user_input, self._previous.get(BINDINGS, {})
             )
-            for key in ("pellet_price_threshold", "pellet_budget"):
-                if key in user_input and numeric_value(user_input[key]) is None:
-                    errors[key] = "invalid_number"
+            for key, minimum in {"pellet_price_threshold": None, "pellet_budget": 0, "heat_pump_cop": 0.01}.items():
+                if key in user_input:
+                    value = numeric_value(user_input[key])
+                    if value is None or (minimum is not None and value < minimum):
+                        errors[key] = "invalid_number"
             if not errors:
                 self._replace_bindings(HEAT_ROLES, bindings)
-                keys = ("shared_circuit", "pellet_price_threshold", "pellet_budget")
+                keys = ("shared_circuit", "pellet_price_threshold", "pellet_budget", "heat_pump_cop")
                 self._replace_settings(keys, {key: user_input[key] for key in keys if key in user_input})
                 if self._section_mode:
                     return self._finish()
@@ -499,7 +503,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         self._sources = await Sources.load(self._inputs)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["operating_mode", "energy_import", "area", "heating_source", "pellet_source", "grid", "phase_meter_device", "backup_meter_device",
+            menu_options=["operating_mode", "energy_import", "area", "heating_source", "pellet_source", "wood_stove", "grid", "phase_meter_device", "backup_meter_device",
                           "solar", "ev_source", "batteries", "battery_control", "fleet_dispatch", "shadow_planning", "dashboard"],
         )
 
@@ -620,7 +624,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 return await self.async_step_heat()
         return self._form("heating_source", fields, user_input, errors)
 
-    def _edit_section(self, step, roles, settings, fields, user_input, suggestions=None):
+    def _edit_section(self, step, roles, settings, fields, user_input, suggestions=None, *, placeholders=None):
         errors = {}
         meter_step = step in {"phase_meters", "backup_meter"}
         if user_input is not None:
@@ -645,6 +649,9 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                         errors[key] = "invalid_number"
                     else:
                         values[key] = value
+            if step == "wood_stove" and values:
+                for key in WOOD_NUMBERS.keys() - values.keys():
+                    errors[key] = "required_setting"
             if step == "grid" and ("phase_net_forecast" in bindings or any(key in values for key in PHASE_LIMITS)):
                 for key in ("import_limit_w", "export_limit_w", *PHASE_LIMITS):
                     if key not in values:
@@ -710,7 +717,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         return self._form(
             step, _role_fields(roles) | fields,
             user_input if user_input is not None else defaults, errors,
-            {"suggestions": self._suggestion_preview(roles, suggestions or {})},
+            {"suggestions": self._suggestion_preview(roles, suggestions or {}), **(placeholders or {})},
         )
 
     async def async_step_grid(self, user_input=None):
@@ -876,12 +883,41 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         return self._finish()
 
     async def async_step_shadow_planning(self, user_input=None):
-        return self._edit_section("shadow_planning", PLAN_ROLES, ("planning_efficiency_percent", HEAT_SHIFT, COMFORT_TOLERANCE, *WOOD_NUMBERS), {
+        bindings = self._previous.get(BINDINGS, {})
+
+        def source(binding, missing):
+            return f"`{escape(self._inputs.entity_id(binding))}`" if binding else missing
+
+        forecast_defaults = {
+            kind: source(tariff_binding(bindings, kind, use_override=False), "No tariff sensor selected in Grid & tariffs")
+            for kind in ("import", "export")
+        }
+        power_meters = [
+            bindings.get("grid_meter"), *bindings.get("pv_power", ()), bindings.get("ev_power"),
+            *(battery[BINDINGS].get("battery_power") for battery in self._previous.get(BATTERIES, ())),
+        ]
+        forecast_defaults["household"] = ", ".join(source(binding, "") for binding in power_meters if binding) or "No power meters selected"
+        forecast_defaults["heat_pump"] = source(
+            bindings.get("heat_pump_power"), "No space-heating power meter selected in Heating",
+        )
+        forecast_defaults["outdoor"] = source(
+            bindings.get("outdoor_temperature"), "No outdoor temperature sensor selected",
+        )
+        fields = {
             vol.Required("planning_efficiency_percent", default=90): _number(1, 100),
             vol.Optional(HEAT_SHIFT, default=False): selector.BooleanSelector(),
             vol.Optional(COMFORT_TOLERANCE, default=DEFAULT_TOLERANCE): _number(0.1, 2),
-            **{vol.Optional(key): _number(minimum) for key, minimum in WOOD_NUMBERS.items()},
-        }, user_input)
+        }
+        return self._edit_section(
+            "shadow_planning", PLAN_ROLES, ("planning_efficiency_percent", HEAT_SHIFT, COMFORT_TOLERANCE),
+            fields, user_input, placeholders=forecast_defaults,
+        )
+
+    async def async_step_wood_stove(self, user_input=None):
+        return self._edit_section(
+            "wood_stove", {}, tuple(WOOD_NUMBERS),
+            {vol.Optional(key): _number(minimum) for key, minimum in WOOD_NUMBERS.items()}, user_input,
+        )
 
     async def async_step_pellet_source(self, user_input=None):
         errors = {}

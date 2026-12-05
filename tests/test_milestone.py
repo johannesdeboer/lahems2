@@ -1104,3 +1104,46 @@ async def test_energy_balance_and_external_schedule(hass, household):
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert not frontend.async_panel_exists(hass, "lahems2-overview")
     assert not frontend.async_panel_exists(hass, "lahems2-batteries")
+
+
+async def test_forecast_defaults_accept_weather_and_keep_existing_wood_settings(hass, household):
+    inputs = Inputs(hass)
+    weather = "weather.control_met_no_avw155"
+    hass.states.async_set(weather, "cloudy", {"temperature_unit": "°C"})
+    export_price = "sensor.export_price"
+    hass.states.async_set(export_price, "0.12", {"unit_of_measurement": "EUR/kWh"})
+    wood = {"wood_price_per_kg": 0.6, "wood_useful_heat_kwh_per_kg": 4}
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        BINDINGS: {
+            PRIMARY: inputs.bind(UNASSIGNED), "thermostat": inputs.bind(THERMOSTAT),
+            "grid_meter": inputs.bind(GRID), "import_price": inputs.bind("sensor.import_price"),
+            "export_price": inputs.bind(export_price),
+        },
+        SETTINGS: {**wood, OPERATING_MODE: LIVE},
+        BATTERIES: [],
+    })
+    entry.add_to_hass(hass)
+    manager = hass.config_entries.options
+    result = await choose(manager, entry, "shadow_planning")
+    assert result["description_placeholders"]["import"] == "`sensor.import_price`"
+    assert result["description_placeholders"]["export"] == f"`{export_price}`"
+    assert GRID in result["description_placeholders"]["household"]
+    assert all(key.schema not in wood for key in result["data_schema"].schema)
+    result = await submit(manager, result, "shadow_planning", {
+        "planning_efficiency_percent": 90, "outdoor_temperature_forecast": weather,
+    })
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[BINDINGS]["outdoor_temperature_forecast"]["entity_id"] == weather
+    assert all(entry.options[SETTINGS][key] == value for key, value in wood.items())
+    assert entry.options[SETTINGS][OPERATING_MODE] == LIVE
+    await hass.async_block_till_done()
+    device_registry = dr.async_get(hass)
+    identifier = (DOMAIN, f"{entry.entry_id}_wood_stove")
+    assert device_registry.async_get_device_by_identifier(identifier, entry.entry_id).name == "Wood stove"
+    result = await choose(manager, entry, "wood_stove")
+    result = await submit(manager, result, "wood_stove", {})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.options[SETTINGS].keys().isdisjoint(wood)
+    assert entry.options[SETTINGS][OPERATING_MODE] == LIVE
+    await hass.async_block_till_done()
+    assert device_registry.async_get_device_by_identifier(identifier, entry.entry_id) is None

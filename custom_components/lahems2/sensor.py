@@ -563,6 +563,7 @@ class EnergyBalance(SnapshotSensor):
     _attr_icon = "mdi:transmission-tower"
     _unrecorded_attributes = frozenset({
         "external_ev_schedule", "batteries", "shadow_plan", "thermal_note", "battery_review", "battery_coordination",
+        "phase_diagnostics",
     })
 
     @property

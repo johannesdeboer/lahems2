@@ -89,3 +89,13 @@ def test_dispatch_uses_fixed_ev_schedule_and_holds_during_export():
     values["energy"]["external_ev_schedule"] = [{"start": plan["intervals"][0]["start"], "power_w": -300}]
     values["energy"]["ev_w"] = -100
     assert "EV is exporting" in preview_dispatch(values, plan, LIMITS, NOW)["trading"]["reason"]
+
+
+def test_dispatch_holds_when_phases_are_visible_while_primary_recovers():
+    values = snapshot()
+    values["energy"]["grid_meter_status"] = {
+        "quality": "total_only", "primary_recovering": True, "last_reported": NOW.isoformat(),
+    }
+    assert preview_dispatch(values, proposal(NOW), LIMITS, NOW)["trading"] == {
+        "status": "Hold", "reason": "The selected grid meter has incomplete live data.",
+    }

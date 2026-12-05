@@ -364,16 +364,31 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.phaseMeters.hidden = !Object.keys(phases).length && !meter && data.grid_w == null;
     if (!this.phaseMeters.hidden) {
       const live = element("div", null, "phase-cards");
+      const measurementLabels = {power: "Net power", import: "Import power", export: "Export power", current: "Current"};
       for (const phase of ["l1", "l2", "l3"]) {
         const values = phases[phase];
         const card = element("div", null, "phase");
         const power = values?.net_power_w;
         const direction = power === 0 ? "Balanced" : power < 0 ? "Export" : "Import";
         const current = values?.current_a;
+        const diagnostics = data.phase_diagnostics?.[phase] ?? [];
+        const summary = [power == null ? null : direction, current == null ? null : `${format.format(current)} A`]
+          .filter(Boolean).join(" · ");
         card.append(element("b", phase.toUpperCase()),
-          element("p", power == null ? "—" : `${format.format(Math.abs(power))} W`),
-          element("span", current == null && power == null ? "Unavailable"
-            : [power == null ? null : direction, current == null ? null : `${format.format(current)} A`].filter(Boolean).join(" · "), "muted"));
+          element("p", power == null ? "—" : `${format.format(Math.abs(power))} W`));
+        if (summary || !diagnostics.length) {
+          card.append(element("span", summary || "Unavailable", "muted"));
+        }
+        for (const detail of diagnostics) {
+          const age = detail.age_seconds == null ? (detail.entity_id ? "No report time" : null) :
+            detail.age_seconds < 60 ? `${format.format(detail.age_seconds)} s ago` :
+              `${format.format(Math.floor(detail.age_seconds / 60))} min ago`;
+          const row = element("div", [
+            measurementLabels[detail.kind], detail.status, age,
+          ].filter(Boolean).join(" · "), "muted");
+          if (detail.entity_id) row.title = detail.entity_id;
+          card.append(row);
+        }
         live.append(card);
       }
       this.phaseMeters.replaceChildren(element("h2", "Live grid"), live);
@@ -389,7 +404,7 @@ class Lahems2BatteryPanel extends HTMLElement {
         const meterName = hass.states[meter.entity_id]?.attributes?.friendly_name ?? meter.entity_id;
         this.phaseMeters.insertBefore(element("p", [source, total].filter(Boolean).join(" · "), "muted"), live);
         const notes = [
-          meterName, meter.source && !Object.keys(phases).length ? "Total power only" : "",
+          meterName, meter.quality === "total_only" ? "Incomplete phase data" : "",
           meter.primary_recovering ? "Waiting for stable primary reports" : "", reported,
         ];
         if (notes.some(Boolean)) this.phaseMeters.append(element("p", notes.filter(Boolean).join(" · "), "muted control-notes"));

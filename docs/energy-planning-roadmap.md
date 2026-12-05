@@ -9,7 +9,7 @@ will compare schedules in Shadow Mode.
 | Asset | LAHEMS2 inputs today | Example controller |
 | --- | --- | --- |
 | Heat pump and pellet stove | Thermostat, measurements and optional pellet request switch | Existing thermostat and appliance controls |
-| Stationary battery | Power, state of charge, configured capacity, reserve, charge and discharge limits, power sign and controller name | Battery manufacturer's energy management integration |
+| Stationary battery | Power, state of charge, configured capacity, reserve, charge and discharge limits, and power sign | Battery manufacturer's energy management integration |
 | Bidirectional EV | Measured power and an optional generic schedule entity | V2G Liberty for a compatible bidirectional EV and charger |
 
 Select V2G Liberty's measured charger power for **Measured EV power**.

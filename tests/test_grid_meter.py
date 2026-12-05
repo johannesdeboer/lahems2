@@ -57,7 +57,8 @@ def test_partial_backup_and_both_totals_missing_are_distinguishable():
     rows[BACKUP_L1_EXPORT]["usable"] = False
     result = failover.update(rows, {}, NOW)
     assert result["grid_w"] == -1600
-    assert result["phase_measurements"] == {}
+    assert result["phase_measurements"]["l1"]["net_power_w"] is None
+    assert result["phase_diagnostics"]["l1"][0]["kind"] == "export"
     assert result["grid_meter_status"]["quality"] == "total_only"
     assert not result["grid_meter_status"]["phase_data_complete"]
 
@@ -66,6 +67,52 @@ def test_partial_backup_and_both_totals_missing_are_distinguishable():
     assert result["grid_w"] is None
     assert result["phase_measurements"] == {}
     assert result["grid_meter_status"]["quality"] == "unavailable"
+
+
+def test_partial_primary_keeps_fresh_export_and_explains_missing_phases():
+    rows = inputs()
+    l2 = PHASE_METER_ROLES["phase_l2_power"].label
+    l3 = PHASE_METER_ROLES["phase_l3_power"].label
+    rows[L1].update(usable=False, status="Stale reading",
+                    last_reported=(NOW - timedelta(seconds=42)).isoformat())
+    rows[l2] = reading("sensor.main_l2", None, usable=False)
+    rows[l3] = reading("sensor.main_l3", -250)
+    rows[BACKUP]["usable"] = False
+
+    failover = GridMeterFailover()
+    result = failover.update(rows, {}, NOW)
+    assert result["grid_w"] == 1700
+    assert result["grid_meter_status"]["source"] == "primary"
+    assert result["grid_meter_status"]["quality"] == "total_only"
+    assert result["phase_measurements"] == {
+        "l1": {"current_a": None, "net_power_w": None},
+        "l2": {"current_a": None, "net_power_w": None},
+        "l3": {"current_a": None, "net_power_w": -250},
+    }
+    assert result["phase_diagnostics"]["l1"] == [{
+        "kind": "power", "entity_id": "sensor.main_l1", "status": "Stale reading",
+        "last_reported": rows[L1]["last_reported"], "age_seconds": 42,
+    }]
+    assert result["phase_diagnostics"]["l2"][0]["status"] == "Unavailable"
+    assert "l3" not in result["phase_diagnostics"]
+
+    # A fresh report for unchanged L1 and a genuine zero for L2 restore display.
+    rows[L1].update(usable=True, status="Available", last_reported=NOW.isoformat())
+    rows[l2].update(usable=True, reading=0)
+    result = failover.update(rows, {}, NOW)
+    assert result["phase_measurements"]["l1"]["net_power_w"] == 700
+    assert result["phase_measurements"]["l2"]["net_power_w"] == 0
+    assert not result["phase_diagnostics"]
+    assert result["grid_meter_status"]["primary_recovering"]
+
+
+def test_partial_profile_does_not_publish_a_phase_with_a_future_report():
+    rows = inputs()
+    rows[BACKUP]["usable"] = False
+    rows[L1]["last_reported"] = (NOW + timedelta(seconds=1)).isoformat()
+    result = GridMeterFailover().update(rows, {}, NOW)
+    assert result["phase_measurements"]["l1"]["net_power_w"] is None
+    assert result["phase_diagnostics"]["l1"][0]["status"] == "No valid report time"
 
 
 def test_profile_with_a_shared_source_cannot_supply_a_backup():

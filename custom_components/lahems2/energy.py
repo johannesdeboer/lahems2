@@ -57,6 +57,40 @@ def phase_measurements(readings: dict, positive_export: bool) -> dict:
     return measurements
 
 
+def phase_diagnostics(readings: dict, measurements: dict, now: datetime) -> dict:
+    """Explain missing phase measurements using the selected meter's bindings."""
+    diagnostics = {}
+    for phase in PHASE_LABELS:
+        sources = {
+            kind: readings.get(PHASE_METER_ROLES[f"phase_{phase}_{kind}"].label) or {}
+            for kind in ("current", "power", "import", "export")
+        }
+        values = measurements.get(phase, {})
+        problems = {}
+        if values.get("net_power_w") is None:
+            if sources["power"].get("entity_id"):
+                problems["power"] = sources["power"]
+            elif any(sources[kind].get("entity_id") for kind in ("import", "export")):
+                problems.update((kind, sources[kind]) for kind in ("import", "export")
+                                if not sources[kind].get("usable"))
+            else:
+                problems["power"] = {}
+        if values.get("current_a") is None and sources["current"].get("entity_id"):
+            problems["current"] = sources["current"]
+        details = []
+        for kind, row in problems.items():
+            reported = timestamp(row.get("last_reported"))
+            age = int((now - reported).total_seconds()) if reported is not None and reported <= now else None
+            details.append({
+                "kind": kind, "entity_id": row.get("entity_id"),
+                "status": row.get("status", "Unavailable") if row.get("entity_id") else "Not configured",
+                "last_reported": row.get("last_reported"), "age_seconds": age,
+            })
+        if details:
+            diagnostics[phase] = details
+    return diagnostics
+
+
 def quarter_hours(rows: object, now: datetime, sign: int) -> tuple[str, list[dict]]:
     """Average external power over fully covered upcoming UTC quarters."""
     if not isinstance(rows, (list, tuple)) or not rows:
@@ -157,13 +191,16 @@ def energy_snapshot(readings: dict, profile: dict, schedule_rows: object, now: d
     deadline = timestamp(departure["reading"]) if departure["usable"] else None
     if connection["usable"] and connection["reading"] == "off":
         schedule_status, intervals = "EV disconnected", []
+    phases = (meter["phase_measurements"] if meter is not None
+              else phase_measurements(readings, settings.get("phase_power_positive_export", False)))
     return {
         "grid_w": grid,
         "pv_w": numeric_value(sum(pv)) if pv and all(value is not None and value >= 0 for value in pv) else None,
         "ev_w": ev,
         "batteries": batteries,
-        "phase_measurements": (meter["phase_measurements"] if meter is not None
-                               else phase_measurements(readings, settings.get("phase_power_positive_export", False))),
+        "phase_measurements": phases,
+        "phase_diagnostics": (meter["phase_diagnostics"] if meter is not None
+                              else phase_diagnostics(readings, phases, now)),
         **({"grid_meter_status": meter["grid_meter_status"]} if meter is not None else {}),
         "unallocated_load_w": residual,
         "import_limit_w": settings.get("import_limit_w"),

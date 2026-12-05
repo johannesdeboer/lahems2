@@ -198,10 +198,11 @@ delay (30 seconds by default) under **Backup P1 meter**.
 LAHEMS2 switches profiles when a required primary reading is unavailable or
 stale. It returns after the primary reports a newer complete sample and stays
 valid throughout the recovery delay. A partial profile can supply total power
-for monitoring. Phase values are published together from the selected profile
-when it is complete. If both total readings are unavailable, live grid power is
-unknown. The battery dashboard and Data Status show the active source and
-its health. The LAHEMS2 device list also includes **Primary P1 meter** and
+and usable phase values for monitoring. The battery dashboard shows missing
+phase readings with their reason and report age where available. Coordination
+requires a complete meter profile. If both total readings are unavailable,
+live grid power is unknown. The battery dashboard and Data Status show the
+active source and its health. The LAHEMS2 device list also includes **Primary P1 meter** and
 **Backup P1 meter** for the configured sources, with measurement entities and
 status for each. This monitoring runs in Shadow Mode.
 

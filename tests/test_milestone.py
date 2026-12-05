@@ -17,7 +17,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.lahems2.const import (
     BACKUP, BATTERIES, BINDINGS, DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH,
-    MODE, PRIMARY, RELAY, SETTINGS, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
+    LIVE, MODE, OPERATING_MODE, PRIMARY, RELAY, SETTINGS, SHADOW, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
 from custom_components.lahems2.battery_control import CONTROL, battery_controls
 from custom_components.lahems2.fleet_dispatch import FLEET, fleet_offers
@@ -161,17 +161,39 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     client = await hass_ws_client(hass)
     command = {"type": "lahems2/battery_mode", "battery": battery_id}
 
-    await client.send_json({**command, "id": 1, "mode": "max_buy"})
+    await client.send_json({**command, "id": 1, "mode": "nom"})
+    assert (await client.receive_json())["error"]["code"] == "shadow_mode"
+    assert hass.states.get(helper).state == "Pause"
+
+    result = await choose(manager, entry, "operating_mode")
+    result = await submit(manager, result, "operating_mode", {OPERATING_MODE: LIVE})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert hass.states.get(helper).state == "Pause"
+    assert status(hass, entry)["mode"] == "Live Mode"
+    assert entry.options[BATTERIES][0][CONTROL]["modes"]["nom"] == "Zero on meter"
+
+    await client.send_json({**command, "id": 2, "mode": "max_buy"})
     assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
-    await client.send_json({**command, "id": 2, "mode": "nom"})
+    await client.send_json({**command, "id": 3, "mode": "nom"})
     assert (await client.receive_json())["result"] == {"reported": True, "option": "Zero on meter", "helper": True}
     await hass.async_block_till_done()
     energy = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
     assert hass.states.get(energy).attributes["battery_controls"][0]["current"] == "nom"
 
     hass.states.async_set(guard, "off")
-    await client.send_json({**command, "id": 3, "mode": "pause"})
+    await client.send_json({**command, "id": 4, "mode": "pause"})
     assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
+    assert hass.states.get(helper).state == "Zero on meter"
+
+    result = await choose(manager, entry, "operating_mode")
+    result = await submit(manager, result, "operating_mode", {OPERATING_MODE: SHADOW})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    hass.states.async_set(guard, "on")
+    assert status(hass, entry)["mode"] == MODE
+    await client.send_json({**command, "id": 5, "mode": "pause"})
+    assert (await client.receive_json())["error"]["code"] == "shadow_mode"
     assert hass.states.get(helper).state == "Zero on meter"
 
 
@@ -229,6 +251,7 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
         "phase_measurements": {phase: {"current_a": 1, "net_power_w": 200} for phase in ("l1", "l2", "l3")},
     }}
     profile = {SETTINGS: {
+        OPERATING_MODE: LIVE,
         FLEET: {"script": {"entity_id": script}, "ready": {"entity_id": ready}},
         "import_limit_w": 4000, "export_limit_w": 4000,
         "phase_import_limit_w": 2000, "phase_export_limit_w": 2000,
@@ -244,23 +267,34 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
     request_id = offers()[1]["zero_grid"]["request_id"]
     assert request_id
     rehearsal_profile = {SETTINGS: {key: value for key, value in profile[SETTINGS].items() if key != FLEET}}
+    rehearsal_profile[SETTINGS][OPERATING_MODE] = SHADOW
+    assert fleet_offers(hass, rehearsal_profile, snapshot, previews, now)[1]["zero_grid"]["request_id"] is None
     dry_script, dry_offers = fleet_offers(hass, rehearsal_profile, snapshot, previews, now, rehearsal=True)
     assert dry_script is None
     assert dry_offers["zero_grid"]["request_id"] != request_id
     assert dry_offers["zero_grid"]["request"]["targets"] == offers()[1]["zero_grid"]["request"]["targets"]
     client = await hass_ws_client(hass)
     msg = {"type": "lahems2/fleet_dispatch", "mode": "zero_grid", "request_id": request_id}
+    await client.send_json({**msg, "id": 1})
+    assert (await client.receive_json())["error"]["code"] == "shadow_mode"
+    assert not calls
+    manager = hass.config_entries.options
+    result = await choose(manager, entry, "operating_mode")
+    result = await submit(manager, result, "operating_mode", {OPERATING_MODE: LIVE})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert not calls
     with patch.object(entry.runtime_data, "fresh_fleet_offers", side_effect=offers):
         hass.states.async_set(ready, "off")
-        await client.send_json({**msg, "id": 1})
+        await client.send_json({**msg, "id": 2})
         assert (await client.receive_json())["error"]["code"] == "plan_changed"
         assert not calls
         hass.states.async_set(ready, "on")
-        await client.send_json({**msg, "id": 2, "request_id": "outdated"})
+        await client.send_json({**msg, "id": 3, "request_id": "outdated"})
         assert (await client.receive_json())["error"]["code"] == "plan_changed"
-        await client.send_json({**msg, "id": 3})
-        assert (await client.receive_json())["result"] == {"expires_at": end.isoformat()}
         await client.send_json({**msg, "id": 4})
+        assert (await client.receive_json())["result"] == {"expires_at": end.isoformat()}
+        await client.send_json({**msg, "id": 5})
         assert (await client.receive_json())["error"]["code"] == "plan_changed"
     assert len(calls) == 1
     assert calls[0]["targets"] == [

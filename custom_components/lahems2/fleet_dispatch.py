@@ -13,7 +13,7 @@ from homeassistant.util.dt import utcnow
 
 from .battery_control import PENDING_NOM, _bound_entity, battery_controls
 from .battery_coordination import FLEET_MODES, GRID_LIMITS, transition_exceeds_limits
-from .const import BATTERIES, DOMAIN, FLEET_LEASE, PHASE_LABELS, SETTINGS
+from .const import BATTERIES, DOMAIN, FLEET_LEASE, PHASE_LABELS, SETTINGS, live_mode_enabled
 from .energy import timestamp
 from .model import numeric_value
 
@@ -25,6 +25,9 @@ def fleet_offers(hass, profile, snapshot, previews, now, *, rehearsal=False):
     """Review transfer readiness without issuing a command."""
     settings = profile.get(SETTINGS, {})
     config = settings.get(FLEET, {})
+    if not rehearsal and not live_mode_enabled(profile):
+        return None, {mode: {"reason": "Select Live Mode in Configure LAHEMS2 to submit a quarter.", "request_id": None}
+                      for mode in previews}
     if not config and not rehearsal:
         return None, {mode: {"reason": "Configure Fleet dispatch to submit a quarter.", "request_id": None}
                       for mode in previews}
@@ -113,7 +116,11 @@ async def websocket_fleet_dispatch(hass, connection, msg):
         if len(entries) != 1:
             connection.send_error(msg["id"], "unavailable", "LAHEMS2 is unavailable.")
             return
-        coordinator = entries[0].runtime_data
+        entry = entries[0]
+        if not live_mode_enabled(entry.options or entry.data):
+            connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to submit a quarter.")
+            return
+        coordinator = entry.runtime_data
         script, offers = coordinator.fresh_fleet_offers()
         offer = offers[msg["mode"]]
         request = offer.get("request")

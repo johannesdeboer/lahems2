@@ -23,9 +23,9 @@ from .battery_coordination import preview_dispatch
 from .battery_recorder import BatteryRecorder
 from .battery_review import RECORDER_SETTLE
 from .const import (
-    AREA, BACKUP_METER_ROLES, BATTERIES, BINDINGS, DOMAIN, FRESHNESS_DEFAULTS, HEAT_ROLES, MODE, PELLET_ROLES,
+    AREA, BACKUP_METER_ROLES, BATTERIES, BINDINGS, DOMAIN, FRESHNESS_DEFAULTS, HEAT_ROLES, PELLET_ROLES,
     PHASE_METER_MAX_AGE, PHASE_METER_ROLES, PHASE_ROLES, PLAN_ROLES,
-    FLEET_LEASE, RELAY, ROLES, SETTINGS, ZONE_ROLES,
+    FLEET_LEASE, RELAY, ROLES, SETTINGS, ZONE_ROLES, live_mode_enabled, operating_mode_label,
 )
 from .energy import timestamp, watts
 from .fleet_dispatch import FLEET, fleet_offers
@@ -428,7 +428,7 @@ class DataStatus(SnapshotSensor):
         data = self.coordinator.data
         snapshot = data["snapshot"]
         return {
-            "mode": MODE,
+            "mode": operating_mode_label(self.coordinator.profile),
             "preferred_area": data["preferred_area"],
             "roles": snapshot["roles"],
             **({"grid_meter_status": meter} if (meter := snapshot["energy"].get("grid_meter_status")) else {}),
@@ -577,7 +577,7 @@ class Proposed(SnapshotSensor):
     @property
     def extra_state_attributes(self) -> dict:
         _, details = self.coordinator.data["proposal"]
-        return {"mode": MODE, **details}
+        return {"mode": operating_mode_label(self.coordinator.profile), **details}
 
 
 
@@ -603,6 +603,8 @@ class EnergyBalance(SnapshotSensor):
         )
         return {
             **data["snapshot"]["energy"], "shadow_plan": data["shadow_plan"],
+            "mode": operating_mode_label(self.coordinator.profile),
+            "live_mode": live_mode_enabled(self.coordinator.profile),
             "battery_review": data["battery_review"],
             "battery_coordination": data["battery_coordination"],
             "fleet_offers": {mode: {key: value for key, value in offer.items() if key != "request"}

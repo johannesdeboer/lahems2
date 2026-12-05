@@ -491,14 +491,13 @@ class Lahems2BatteryPanel extends HTMLElement {
       if (reserve != null || level == null) {
         card.append(element("small", level == null ? "Charge level unavailable" : `Reserve ${format.format(reserve)}%`, "reserve"));
       }
-      if (device.control?.configured && this.dashboardSection !== "grid") {
+      if (data.live_mode && device.control?.configured && this.dashboardSection !== "grid") {
         card.append(this.renderManualControls(device));
       }
       return card;
     }));
     if (!this.dashboardSection || this.dashboardSection === "ecoflow") {
-      this.renderControls(states, this.scope === "all" || visible.some(device => device.eco),
-        !fleet.some(device => device.eco && device.control?.configured), format);
+      this.renderEcoFlowDetails(states, this.scope === "all" || visible.some(device => device.eco), format);
     } else {
       this.controls.hidden = true;
     }
@@ -604,22 +603,10 @@ class Lahems2BatteryPanel extends HTMLElement {
     }
   }
 
-  renderControls(states, show, allowLegacyModes, format) {
+  renderEcoFlowDetails(states, show, format) {
     const state = states[ECO_MODE];
     this.controls.hidden = !show || !state?.attributes.options?.length;
     if (this.controls.hidden) return;
-    const row = element("div", null, "group");
-    const status = element("p", states[ECO_AUTOMATION]?.state === "on" ? "" : "EcoFlow mode automation is off.", "muted");
-    status.setAttribute("role", "status");
-    for (const option of allowLegacyModes ? state.attributes.options : []) {
-      const button = this.button(option, option === state.state, async () => {
-        try {
-          await this._hass.callService("input_select", "select_option", {entity_id: ECO_MODE, option});
-        } catch { status.textContent = "Could not change the EcoFlow mode."; }
-      });
-      button.disabled = this.fleetActive || states[ECO_AUTOMATION]?.state !== "on";
-      row.append(button);
-    }
     const fields = element("div", null, "group");
     for (const [label, entityId] of ECO_DETAILS) {
       const current = states[entityId];
@@ -637,8 +624,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       const value = currentPrice(states[id]);
       return value == null ? [] : [`${name} ${format.format(value)} ct/kWh`];
     });
-    this.controls.replaceChildren(element("h2", allowLegacyModes ? "EcoFlow controls" : "EcoFlow"));
-    if (allowLegacyModes) this.controls.append(row, status);
+    this.controls.replaceChildren(element("h2", "EcoFlow"), element("p", state.state, "muted"));
     if (prices.length) this.controls.append(element("p", prices.join(" · "), "muted control-notes"));
     if (fields.childElementCount) {
       const settings = element("details", null, "settings-list");

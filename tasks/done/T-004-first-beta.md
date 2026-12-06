@@ -4,7 +4,7 @@ title: Publish v0.5.0-beta.1 and install it on the test HA
 executor: johannes
 size: S
 phase: 0
-status: ready
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/manifest.json, CHANGELOG.md]
@@ -29,3 +29,4 @@ Steps are in `docs/RELEASING.md`. If the workflow refuses, its log says why (bra
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-06: johannes: published pre-release v0.5.0-beta.1 from next by hand (Run workflow button missing: release.yml is not on main yet), installed it on the test HA from Marketplace and restarted. Live HA stays on 0.4.0.

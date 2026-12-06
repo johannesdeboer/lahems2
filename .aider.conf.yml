@@ -1,0 +1,18 @@
+# Aider settings for LAHEMS2 tasks run with local models (LLearner / GamePC via LiteLLM).
+# The model and endpoint come from the environment of the machine that runs Aider
+# (OPENAI_API_BASE / OPENAI_API_KEY or AIDER_MODEL), never from this file.
+# Typical run, from a worktree on the task branch:
+#   aider --model openai/qwen3-coder:30b --message-file <(python scripts/tasks.py pack T-013) \
+#         custom_components/lahems2/<file from the task header>
+read:
+  - AGENTS.md
+  - docs/CONTEXT.md
+edit-format: diff
+auto-commits: true
+dirty-commits: false
+attribute-co-authored-by: true
+test-cmd: python -c "import homeassistant; import pytest; raise SystemExit(pytest.main(['-q', '-x']))"
+auto-test: true
+check-update: false
+analytics-disable: true
+show-model-warnings: false

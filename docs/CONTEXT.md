@@ -1,0 +1,143 @@
+# LAHEMS2 context pack
+
+Per-area notes for agents with small context windows. Each `## ` section is
+self-contained; task files name the sections they need in `context: [...]`, and
+`python scripts/tasks.py pack T-0xx` pastes exactly those sections. Keep each
+section under about 25 lines, and update it in the same PR when the code changes.
+Paths are relative to `custom_components/lahems2/` unless they start with a
+top-level folder.
+
+## Commands
+
+- Install: `uv venv -p 3.14 .venv && . .venv/bin/activate && uv pip install -r requirements-test.txt`
+- All tests: `python -c "import homeassistant; import pytest; raise SystemExit(pytest.main())"`
+  (`import homeassistant` first is required; plain `pytest` fails on an httpx alias).
+- One file or test: append args, e.g. `... pytest.main(['tests/test_model.py', '-q'])`.
+- Coverage: `... pytest.main(['--cov=custom_components.lahems2', '--cov-report=term-missing'])`
+  (needs `pytest-cov`).
+- Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
+- hassfest and the HACS check run only in CI (`.github/workflows/validate.yml`).
+- Pinned versions: Home Assistant 2026.11.1, Python 3.14 (`requirements-test.txt`, `hacs.json`).
+
+## Integration setup
+
+`__init__.py`. `async_setup` registers static paths for the panel JS files under
+`/lahems2-assets/` and the four websocket commands (`lahems2/meter_review`,
+`lahems2/battery_mode`, `lahems2/fleet_dispatch`, `lahems2/fleet_test`).
+`async_setup_entry` forwards the sensor platform and registers four panels via
+`panel_custom.async_register_panel` (`_PANELS` tuple: path, element name, title,
+icon, file). `module_url` has no `?v=` cache-busting query yet. There is no
+`CONFIG_SCHEMA` (hassfest warns), no `async_remove_entry`, no diagnostics.
+`manifest.json`: config_flow, single_config_entry, integration_type service,
+iot_class local_push, dependencies frontend/http/panel_custom.
+
+## Profile and roles
+
+`const.py`. `Role` dataclass (label, domain, device_class, required,
+report_missing, multiple, numeric, freshness_setting). Role groups: `ZONE_ROLES`,
+`HEAT_ROLES`, `ENERGY_ROLES`, `PLAN_ROLES`, `PELLET_ROLES`, `PHASE_ROLES`,
+`PHASE_METER_ROLES`, `BACKUP_METER_ROLES`, merged into `ROLES`; batteries use
+`BATTERY_ROLES`. Profile keys: `AREA`, `BINDINGS`, `BATTERIES`, `SETTINGS`.
+Mode helpers: `live_mode_enabled(profile)`, `operating_mode_label(profile)`.
+The profile is read as `entry.options or entry.data` everywhere.
+`inputs.input_bindings(profile)` yields every (key, label, role, binding, battery index).
+
+## Inputs and readings
+
+`inputs.py` class `Inputs(hass)`: reads states, units, freshness and areas for
+every binding; `snapshot(profile)` returns the dict the coordinator works on;
+ranks candidate entities for the config flow (`Candidate`, `matches_role`).
+`sources.py` class `Sources`: reads HA Energy preferences and suggests grid,
+price and solar inputs; `meter_channel()` parses phase/import/export names
+(Dutch and English words). `model.py`: `numeric_value`, `active_temperature`.
+`energy.py`: units to watts, quarter-hour helpers, `energy_snapshot`,
+`battery_schedule`, phase diagnostics. `grid_meter.py`: `GridMeterFailover`
+picks the primary or backup P1 meter with recovery delay.
+
+## Snapshot coordinator and sensors
+
+`sensor.py`. `SnapshotCoordinator(DataUpdateCoordinator[dict])` is created in the
+platform's `async_setup_entry` and stored as `entry.runtime_data`. `start()`
+listens to registry events, a timer (60 s, faster with phase meters) and state
+changes of all bound entities; every change calls `_refresh`, which rebuilds the
+whole snapshot and writes all sensors. Background tasks fill caches for plan,
+thermal fit, solar, weather, demand and battery review.
+Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
+`WoodStove`, `P1MeterStatus`, `ConfiguredInput` (mirror per input). They use
+`has_entity_name`, `translation_key` (see `translations/en.json` → `entity.sensor`),
+`_attr_icon`, and large `extra_state_attributes` with `_unrecorded_attributes`.
+Status values are English strings (not ENUM yet). `PARALLEL_UPDATES` is unset.
+Panels find their sensor by the `lahems2_view` attribute.
+
+## Planning and forecasts
+
+`planning.py` `propose(snapshot, settings, currency)`: current heating choice.
+`shadow_plan.py` `compare(...)` / `compare_strategies(...)`: quarter-hour battery
+and heating strategies against an idle-battery baseline, with grid and phase
+limits. `thermal.py`: `ThermalModel`, `fit(observations)`, `ThermalScenario`.
+`pellet.py`: pellet stock and stove limits. `battery_coordination.py`:
+`preview_dispatch` shared setpoint previews per fleet mode. `forecast_sources.py`:
+ENTSO-E price attributes, hourly solar and weather forecasts.
+All of these are pure functions or small classes and are tested without HA.
+
+## Battery commands and Live Mode
+
+Safety-critical. Change only when the task's executor is `claude` and it says so.
+`battery_control.py`: `battery_controls(hass, batteries)` finds each battery's
+mode select; `websocket_battery_mode` (admin) sets a mode only in Live Mode, under
+the `lahems2_battery_mode_lock`, and refuses during a fleet lease.
+`fleet_dispatch.py`: `fleet_offers(...)` and `websocket_fleet_dispatch` (admin)
+hand one reviewed quarter, with an expiring lease and SHA-256 request id, to the
+user's controller script. `fleet_test.py`: read-only `fleet_test_report` for the
+commissioning panel. Lease and pending flags live in `hass.data` keys
+`lahems2_fleet_lease`, `lahems2_pending_nom`.
+
+## Config flow
+
+`config_flow.py` (about 1,100 lines). `_Wizard` mixin holds every step;
+`Lahems2ConfigFlow` (initial setup) and `Lahems2OptionsFlow`
+(`OptionsFlowWithReload`, a menu of sections: temperature, heating, pellet stove,
+grid and tariffs, solar, EV, home batteries, operating mode, Energy sources).
+Step ids and field labels are in `translations/en.json` under `config` and
+`options`. Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
+Tests: `tests/test_milestone.py` drives the flows with a real HA test instance.
+
+## Recorder and history
+
+`recorder_series.py` `RecordedSeries`: stepwise series with unavailable gaps.
+`demand_history.py` `async_demand_profiles`: 7 days of history, needs 2 days.
+`thermal_history.py` `async_fit_from_history`: 3 days for the thermal fit.
+`battery_recorder.py` `BatteryRecorder`: `Store` file
+`lahems2.<entry_id>.battery_predictions` plus Recorder reads.
+`battery_review.py`: freezes quarter forecasts and compares them with actuals.
+Recorder calls run in the recorder executor (`get_instance(hass).async_add_executor_job`).
+
+## Frontend panels
+
+Plain `HTMLElement` web components, no build step, DOM built with
+`createElement`/`textContent` (keep it that way: no `innerHTML` with data).
+`dashboard.js` overview (`lahems2-overview-panel`), `battery-panel.js`
+(`lahems2-batteries-panel`; contains hard-coded EcoFlow and price entity ids at
+the top, to be removed), `meter-panel.js` (admin P1 check), `fleet-test-panel.js`
+(admin), `lovelace.js` (cards that extend the panels). They read sensor attributes
+from `hass.states` and call `this._hass.callWS({type: "lahems2/..."})`.
+`customElements.define` is unguarded. Colours partly literal hex. Text is English.
+
+## Tests
+
+`tests/` uses `pytest-homeassistant` (fixtures `hass`, `MockConfigEntry`,
+`asyncio_mode = auto`). `test_milestone.py` (large) covers setup, options flow,
+sensors and panels end to end; `test_shadow_plan.py`, `test_battery_coordination.py`,
+`test_grid_meter.py`, `test_forecast_defaults.py`, `test_model.py` test pure
+modules; `test_task_tool.py` tests `scripts/`. Coverage is 86% (v0.4.0); weakest
+are `meter_review`, `thermal_history`, `battery_recorder`, `fleet_test`.
+New tests: one file per module, `tests/test_<module>.py`, no network, no sleeps.
+
+## CI and releases
+
+`.github/workflows/validate.yml` (push, PR, manual, and called by release):
+pytest, hassfest, HACS action. `.github/workflows/release.yml` (manual): runs
+validate, then `scripts/release_notes.py` checks the manifest version, the
+branch (`-beta.N` from `next`, plain from `main`), that the tag is new and that
+`CHANGELOG.md` has a section, then creates the GitHub (pre-)release. HACS
+installs the tagged source; there is no zip asset. See `docs/RELEASING.md`.

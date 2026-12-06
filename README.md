@@ -15,6 +15,15 @@ Changing modes does not send a device command. On return to Shadow Mode, new
 commands are blocked. A quarter already accepted by an external controller
 remains under that controller until its expiry.
 
+## Stable and beta versions
+
+The stable version (currently 0.4.0) comes from `main`. New work happens on the
+`next` branch and ships as pre-releases such as `0.5.0-beta.1`. Marketplace
+offers a pre-release only if you switch on **Include pre-releases** for LAHEMS2,
+so keep that off on a Home Assistant you rely on. Release steps are in
+[docs/RELEASING.md](docs/RELEASING.md); contributors (people and AI agents)
+start with [AGENTS.md](AGENTS.md) and [tasks/](tasks/README.md).
+
 ## Install on a test instance
 
 The verification target is Home Assistant Core **2026.11.1**. To try this

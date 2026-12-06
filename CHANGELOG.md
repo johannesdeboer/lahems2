@@ -1,0 +1,23 @@
+# Changelog
+
+All notable changes to LAHEMS2. Versions with a `-beta.N` suffix are pre-releases
+from the `next` branch; Marketplace (HACS) offers them only when
+**Include pre-releases** is switched on for LAHEMS2. See
+[docs/RELEASING.md](docs/RELEASING.md).
+
+## [Unreleased]
+
+## [0.5.0-beta.1] - 2026-12
+
+First pre-release from the `next` branch. The integration code is unchanged from
+0.4.0: this build checks that beta releases reach a test Home Assistant.
+
+- Beta release workflow: **Actions → Release LAHEMS2** publishes the manifest
+  version as a pre-release from `next`, after the full validation.
+- Shared rules for AI agents (`AGENTS.md`), task files (`tasks/`) and context
+  packs (`docs/ARCHITECTURE.md`, `docs/CONTEXT.md`).
+
+## [0.4.0]
+
+Stable release. See the
+[GitHub release](https://github.com/johannesdeboer/lahems2/releases/tag/v0.4.0).

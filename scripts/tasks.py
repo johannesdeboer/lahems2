@@ -143,8 +143,8 @@ def executor_matches(task: Task, executor: str | None) -> bool:
     return value == executor or (executor == "local" and str(value).startswith("local"))
 
 
-def ready_tasks(executor: str | None = None) -> list[Task]:
-    tasks = load()
+def ready_tasks(executor: str | None = None, tasks: list[Task] | None = None) -> list[Task]:
+    tasks = load() if tasks is None else tasks
     done = {t.id for t in tasks if t.meta.get("status") == "done"}
     return sorted(
         (

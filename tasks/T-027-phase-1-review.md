@@ -7,7 +7,7 @@ phase: 1
 status: backlog
 shape: scout
 depends_on: [T-010, T-011, T-012, T-013, T-015, T-016, T-017, T-018, T-022]
-files: [tasks/README.md]
+files: [tasks/]
 new_files: []
 context: [Commands]
 attempts: 0
@@ -22,7 +22,7 @@ After the Phase 1 gate (no personal entity ids in code; coverage 95% or more), r
 
 ## Context
 
-Same inputs as T-005.
+The roadmap is the Claude Doc linked in the project (not in this repo): update it there. In the repo, edit any task file under `tasks/` (executor, size, order, status) and add new ones from `tasks/TEMPLATE.md`. Same inputs as T-005.
 
 ## Log
 

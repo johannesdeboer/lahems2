@@ -59,11 +59,28 @@ def test_validate_reports_bad_values(tmp_path):
         assert expected in errors
 
 
-def test_local_queue_starts_with_phase_zero():
-    ready = tasks.ready_tasks("local")
-    assert ready, "the local queue has no ready task"
-    assert all(str(t.meta["executor"]).startswith("local") for t in ready)
-    assert ready[0].meta["phase"] == min(t.meta["phase"] for t in ready)
+def test_ready_queue_filters_and_orders(tmp_path):
+    def make(task_id, executor, phase, status, depends="[]"):
+        path = tmp_path / f"{task_id}-x.md"
+        path.write_text(
+            f"---\nid: {task_id}\nexecutor: {executor}\nphase: {phase}\nstatus: {status}\n"
+            f"depends_on: {depends}\n---\n",
+            encoding="utf-8",
+        )
+        return tasks.parse(path)
+
+    queue = [
+        make("T-012", "local", 1, "ready"),
+        make("T-002", "local-llearner", 0, "ready"),
+        make("T-003", "claude", 0, "ready"),
+        make("T-004", "local", 0, "ready", "[T-005]"),
+        make("T-005", "local", 0, "review"),
+        make("T-006", "local-gamepc", 0, "done"),
+        make("T-007", "local", 1, "ready", "[T-006]"),
+    ]
+    assert [t.id for t in tasks.ready_tasks("local", queue)] == ["T-002", "T-007", "T-012"]
+    assert [t.id for t in tasks.ready_tasks("claude", queue)] == ["T-003"]
+    assert tasks.ready_tasks("chatgpt", queue) == []
 
 
 def test_pack_respects_budget_and_includes_context():

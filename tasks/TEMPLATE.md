@@ -7,7 +7,7 @@ phase: 1
 status: backlog          # backlog | ready | in-progress | waiting-for-limit | review | escalate | done
 shape: ship              # ship (ends in a code PR) | scout (ends in a report/spec file)
 depends_on: []           # task ids that must be done first
-files: []                # existing files the executor may edit
+files: []                # existing files (or folders, ending in /) the executor may edit
 new_files: []            # files the executor may create
 context: []              # docs/CONTEXT.md section headings to read
 attempts: 0              # failed CI runs; at 2 a local task escalates

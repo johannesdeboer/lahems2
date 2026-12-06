@@ -7,7 +7,7 @@ phase: 0
 status: backlog
 shape: scout
 depends_on: [T-001, T-002, T-003, T-004]
-files: [tasks/README.md]
+files: [tasks/]
 new_files: []
 context: [Commands]
 attempts: 0
@@ -23,7 +23,7 @@ After the Phase 0 gate (a local model picked up a task file, opened a PR and CI 
 
 ## Context
 
-Inputs: `python scripts/tasks.py list`, the `## Log` sections of T-001 to T-004, the PRs into `next`, and the coordinator logs.
+The roadmap is the Claude Doc linked in the project (not in this repo): update it there. In the repo, edit any task file under `tasks/` (executor, size, order, status) and add new ones from `tasks/TEMPLATE.md`. Inputs: `python scripts/tasks.py list`, the `## Log` sections of T-001 to T-004, the PRs into `next`, and the coordinator logs.
 
 ## Log
 

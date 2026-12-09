@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+import homeassistant.helpers.config_validation as cv
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
@@ -10,7 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.typing import ConfigType
 
 from .battery_control import websocket_battery_mode
-from .const import HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH, SETTINGS
+from .const import DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH, SETTINGS
 from .fleet_dispatch import websocket_fleet_dispatch
 from .fleet_test import PANEL_PATH as FLEET_TEST_PATH, websocket_fleet_test
 from .meter_review import PANEL_PATH, websocket_meter_review
@@ -26,6 +27,8 @@ _PANELS = (
 )
 _ASSETS = "/lahems2-assets"
 _DASHBOARD_ASSETS = ("lovelace.js", "lahems2-dashboard.yaml")
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
 async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:

@@ -716,7 +716,13 @@ class EnergyBalance(SnapshotSensor):
         _, offers = fleet_offers(
             self.hass, self.coordinator.profile, data["snapshot"], data["battery_coordination"], utcnow(),
         )
+        roles = data["snapshot"]["roles"]
         return {
+            "tariff_entity_ids": {
+                kind: roles[ROLES[f"{kind}_tariff_forecast"].label]["entity_id"]
+                or roles[ROLES[f"{kind}_price"].label]["entity_id"]
+                for kind in ("import", "export")
+            },
             **data["snapshot"]["energy"], "shadow_plan": data["shadow_plan"],
             "mode": operating_mode_label(self.coordinator.profile),
             "live_mode": live_mode_enabled(self.coordinator.profile),

@@ -515,13 +515,28 @@
   "entity": {
     "sensor": {
       "data_status": {
-        "name": "Data Status"
+        "name": "Data status",
+        "state": {
+          "ready": "Ready",
+          "check_inputs": "Check inputs"
+        }
       },
       "p1_status": {
-        "name": "Status"
+        "name": "Status",
+        "state": {
+          "active": "Active",
+          "standby": "Standby",
+          "phase_readings_incomplete": "Phase readings incomplete",
+          "shared_sources": "Shared sources",
+          "active_total_power_only": "Active · total power only"
+        }
       },
       "actual": {
-        "name": "Actual"
+        "name": "Actual",
+        "state": {
+          "monitoring": "Monitoring",
+          "indoor_temperature_unavailable": "Indoor temperature unavailable"
+        }
       },
       "energy_balance": {
         "name": "Energy Balance"

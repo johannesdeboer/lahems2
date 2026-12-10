@@ -1,0 +1,27 @@
+{
+  "entity": {
+    "sensor": {
+      "data_status": {
+        "default": "mdi:list-status"
+      },
+      "p1_status": {
+        "default": "mdi:meter-electric-outline"
+      },
+      "actual": {
+        "default": "mdi:home-thermometer-outline"
+      },
+      "energy_balance": {
+        "default": "mdi:transmission-tower"
+      },
+      "proposed": {
+        "default": "mdi:lightbulb-outline"
+      },
+      "pellet_stove": {
+        "default": "mdi:fireplace"
+      },
+      "wood_stove": {
+        "default": "mdi:fireplace"
+      }
+    }
+  }
+}

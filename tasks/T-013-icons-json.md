@@ -4,7 +4,7 @@ title: Move entity icons to icons.json
 executor: local
 size: S
 phase: 1
-status: backlog
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/sensor.py]
@@ -30,3 +30,4 @@ Create `icons.json` with `{"entity": {"sensor": {"<translation_key>": {"default"
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-10: moved all seven translated sensor defaults to icons.json and updated CONTEXT.md. ConfiguredInput mirrors have neither a translation key nor an explicit icon and were left as-is. The icon search returned no matches and all 71 tests passed (5 subtests).

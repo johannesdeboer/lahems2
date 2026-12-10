@@ -68,7 +68,8 @@ Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
 `WoodStove`, `P1MeterStatus`, `ConfiguredInput` (mirror per input). They use
 `has_entity_name`, `translation_key` (see `translations/en.json` → `entity.sensor`),
 `_attr_icon`, and compact `extra_state_attributes` with `_unrecorded_attributes`.
-Status values are English strings (not ENUM yet). `PARALLEL_UPDATES` is unset.
+Data status, Actual and P1 meter status use ENUM keys with translated labels.
+`PARALLEL_UPDATES` is unset.
 Panels find their sensor by the `lahems2_view` attribute. Energy Balance exposes
 measured flows and `tariff_entity_ids` for import and export. Each tariff
 ID comes from the forecast binding when configured, otherwise the price binding.

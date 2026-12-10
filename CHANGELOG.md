@@ -7,6 +7,10 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Data status, Actual and P1 meter status show translated labels. Update any
+  automations that match their old English state values to use the new keys
+  (for example, `check_inputs`, `monitoring`, and `standby`).
+
 - Download diagnostics: the profile (names, areas and secrets redacted), the latest
   snapshot summary and a dry-run fleet test for each mode.
 - Overview and Batteries now stream plan and battery details on demand. Sensor

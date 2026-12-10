@@ -7,6 +7,8 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Download diagnostics: the profile (names, areas and secrets redacted), the latest
+  snapshot summary and a dry-run fleet test for each mode.
 - Overview and Batteries now stream plan and battery details on demand. Sensor
   attributes stay compact and rapid input changes share a snapshot refresh.
 

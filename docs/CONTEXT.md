@@ -93,7 +93,8 @@ the `lahems2_battery_mode_lock`, and refuses during a fleet lease.
 `fleet_dispatch.py`: `fleet_offers(...)` and `websocket_fleet_dispatch` (admin)
 hand one reviewed quarter, with an expiring lease and SHA-256 request id, to the
 user's controller script. `fleet_test.py`: read-only `fleet_test_report` for the
-commissioning panel. Lease and pending flags live in `hass.data` keys
+commissioning panel, also used per mode by `diagnostics.py` (redacted
+config entry diagnostics). Lease and pending flags live in `hass.data` keys
 `lahems2_fleet_lease`, `lahems2_pending_nom`.
 
 ## Config flow

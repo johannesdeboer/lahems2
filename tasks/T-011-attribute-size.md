@@ -4,7 +4,7 @@ title: Stop rebroadcasting large sensor attributes on every input change
 executor: claude
 size: M
 phase: 1
-status: escalate
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/sensor.py, custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/__init__.py]
@@ -33,3 +33,4 @@ Add `lahems2/subscribe_snapshot` (websocket_api.async_response, `connection.subs
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
 - 2026-12-10: Escalated before implementation. `tests/test_milestone.py` asserts full `shadow_plan` attributes (lines 579, 585 and 632), including plan detail the task explicitly moves to the websocket. Updating those assertions requires adding the file to the task allowlist. The coordinator and panel changes also require updating the prescribed `docs/CONTEXT.md` sections, which are outside the allowlist. No test command failed. Baseline `.venv/bin/python -c "import homeassistant; import pytest; raise SystemExit(pytest.main(['-q', '-x']))"` passed with 67 tests and 5 subtests.
+- 2026-12-10: Moved bulk details to a permission-checked websocket subscription, cached fleet offers at publication, and debounced input refreshes. Updated the existing assertions and documentation after the owner follow-up. Both Python test commands passed (69 tests and 5 subtests in the fail-fast run), along with 2 battery panel tests.

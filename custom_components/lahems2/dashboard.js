@@ -195,8 +195,41 @@ class Lahems2Overview extends HTMLElement {
 
   static getStubConfig() { return {section: "overview"}; }
 
+  connectedCallback() { this.subscribeSnapshot(); }
+
+  disconnectedCallback() { this.unsubscribeSnapshot(); }
+
+  subscribeSnapshot() {
+    const connection = this._hass?.connection;
+    if (!this.isConnected || !connection || this.snapshotConnection === connection) return;
+    this.unsubscribeSnapshot();
+    this.snapshotConnection = connection;
+    const subscription = {};
+    this.snapshotSubscription = subscription;
+    connection.subscribeMessage(snapshot => {
+      if (this.snapshotSubscription !== subscription) return;
+      this.snapshot = snapshot;
+      if (this.formatKey) this.renderSections();
+    }, {type: "lahems2/subscribe_snapshot"}).then(unsubscribe => {
+      if (this.snapshotSubscription === subscription) subscription.unsubscribe = unsubscribe;
+      else return unsubscribe();
+    }).catch(error => {
+      if (this.snapshotSubscription === subscription) this.unsubscribeSnapshot();
+      console.warn("LAHEMS2 snapshot subscription", error);
+    });
+  }
+
+  unsubscribeSnapshot() {
+    const unsubscribe = this.snapshotSubscription?.unsubscribe;
+    this.snapshotSubscription = undefined;
+    this.snapshotConnection = undefined;
+    this.snapshot = undefined;
+    unsubscribe?.().catch(() => {});
+  }
+
   set hass(hass) {
     this._hass = hass;
+    this.subscribeSnapshot();
     this.menu.hass = hass;
     this.settings.hidden = !hass.user?.is_admin;
     const previous = this.sources;
@@ -234,6 +267,10 @@ class Lahems2Overview extends HTMLElement {
     this.axisClock = new Intl.DateTimeFormat(language, {
       timeZone: hass.config.time_zone, hour: "2-digit", minute: "2-digit",
     });
+    this.renderSections();
+  }
+
+  renderSections() {
     if (!this.dashboardSection || ["overview", "status"].includes(this.dashboardSection)) this.renderOverview();
     if (!this.dashboardSection || this.dashboardSection === "schedule") this.renderSchedule();
     if (!this.dashboardSection || this.dashboardSection === "shadow") this.renderShadowPlan();
@@ -262,10 +299,10 @@ class Lahems2Overview extends HTMLElement {
 
   renderOverview() {
     const {actual, proposed, energy_balance: balance, data_status: status} = this.sources;
-    const power = balance?.attributes ?? {};
+    const power = {...balance?.attributes, ...this.snapshot?.energy_balance};
     this.operatingMode.textContent = power.live_mode ? "Live Mode · Battery commands available" :
       "Shadow Mode · Monitoring and planning only";
-    const heat = actual?.attributes ?? {};
+    const heat = {...actual?.attributes, ...this.snapshot?.actual};
     const batteries = Array.isArray(power.batteries) ? power.batteries : [];
     this.cards.flow.replaceChildren(this.metrics([
       ["Grid", this.flow(power.grid_w, "Importing", "Exporting")],
@@ -305,7 +342,7 @@ class Lahems2Overview extends HTMLElement {
       ["State of charge", this.quantity(power.ev_soc_percent, "%")],
       ["Charger power", this.flow(power.ev_w, "Charging", "Discharging")],
     ]));
-    const issues = Object.entries(status?.attributes.roles ?? {})
+    const issues = Object.entries(this.snapshot?.data_status?.roles ?? status?.attributes.roles ?? {})
       .filter(([, reading]) => !["Available", "Not configured"].includes(reading.status));
     const list = element("ul");
     for (const [name, reading] of issues) {
@@ -347,7 +384,7 @@ class Lahems2Overview extends HTMLElement {
     const balance = this.sources.energy_balance;
     if (!this.clock) return;
     const state = usableState(balance, "Schedule source unavailable");
-    const windows = balance?.attributes.external_ev_schedule;
+    const windows = this.snapshot?.energy_balance?.external_ev_schedule ?? balance?.attributes.external_ev_schedule;
     const now = Date.now();
     const key = JSON.stringify([this.formatKey, this.hours, Math.floor(now / 60_000), state, windows]);
     if (key === this.scheduleKey) return;
@@ -457,7 +494,7 @@ class Lahems2Overview extends HTMLElement {
   }
 
   renderShadowPlan() {
-    const attributes = this.sources.energy_balance?.attributes;
+    const attributes = {...this.sources.energy_balance?.attributes, ...this.snapshot?.energy_balance};
     const plan = attributes?.shadow_plan;
     this.shadowPlan.hidden = !plan && this.dashboardSection !== "shadow";
     if (!plan) {

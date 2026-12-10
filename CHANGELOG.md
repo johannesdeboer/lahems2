@@ -7,6 +7,9 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Overview and Batteries now stream plan and battery details on demand. Sensor
+  attributes stay compact and rapid input changes share a snapshot refresh.
+
 - The Batteries panel shows batteries and tariff prices from your LAHEMS2
   configuration and links to Configure if no batteries are set up. The former
   EcoFlow-specific card now opens the standard battery outlook.

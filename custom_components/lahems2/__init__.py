@@ -8,6 +8,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
 from .battery_control import websocket_battery_mode
@@ -15,6 +16,7 @@ from .const import DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH, SETT
 from .fleet_dispatch import websocket_fleet_dispatch
 from .fleet_test import PANEL_PATH as FLEET_TEST_PATH, websocket_fleet_test
 from .meter_review import PANEL_PATH, websocket_meter_review
+from .websocket import SIGNAL_SNAPSHOT, websocket_subscribe_snapshot
 
 _PLATFORMS = (Platform.SENSOR,)
 _PANELS = (
@@ -41,6 +43,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, websocket_battery_mode)
     websocket_api.async_register_command(hass, websocket_fleet_dispatch)
     websocket_api.async_register_command(hass, websocket_fleet_test)
+    websocket_api.async_register_command(hass, websocket_subscribe_snapshot)
     return True
 
 
@@ -67,6 +70,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload the read-only sensors and remove the sidebar panel."""
     if not await hass.config_entries.async_unload_platforms(entry, _PLATFORMS):
         return False
+    async_dispatcher_send(hass, SIGNAL_SNAPSHOT, entry.entry_id, None)
     for path, _, _, _, _ in _PANELS:
         frontend.async_remove_panel(hass, path)
     return True

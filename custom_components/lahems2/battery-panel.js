@@ -301,6 +301,7 @@ class Lahems2BatteryPanel extends HTMLElement {
   }
 
   connectedCallback() {
+    this.subscribeSnapshot();
     this.resize = new ResizeObserver(([entry]) => {
       const width = Math.round(entry.contentRect.width);
       if (width > 0 && width !== this.chartWidth) {
@@ -313,6 +314,7 @@ class Lahems2BatteryPanel extends HTMLElement {
 
   disconnectedCallback() {
     this.resize?.disconnect();
+    this.unsubscribeSnapshot();
   }
 
   set narrow(value) { this.menu.narrow = value; }
@@ -340,20 +342,49 @@ class Lahems2BatteryPanel extends HTMLElement {
 
   static getStubConfig() { return {section: "outlook"}; }
 
+  subscribeSnapshot() {
+    const connection = this._hass?.connection;
+    if (!this.isConnected || !connection || this.snapshotConnection === connection) return;
+    this.unsubscribeSnapshot();
+    this.snapshotConnection = connection;
+    const subscription = {};
+    this.snapshotSubscription = subscription;
+    connection.subscribeMessage(snapshot => {
+      if (this.snapshotSubscription !== subscription) return;
+      this.snapshot = snapshot;
+      this.hass = this._hass;
+    }, {type: "lahems2/subscribe_snapshot"}).then(unsubscribe => {
+      if (this.snapshotSubscription === subscription) subscription.unsubscribe = unsubscribe;
+      else return unsubscribe();
+    }).catch(error => {
+      if (this.snapshotSubscription === subscription) this.unsubscribeSnapshot();
+      console.warn("LAHEMS2 snapshot subscription", error);
+    });
+  }
+
+  unsubscribeSnapshot() {
+    const unsubscribe = this.snapshotSubscription?.unsubscribe;
+    this.snapshotSubscription = undefined;
+    this.snapshotConnection = undefined;
+    this.snapshot = undefined;
+    unsubscribe?.().catch(() => {});
+  }
+
   set hass(hass) {
     this._hass = hass;
+    this.subscribeSnapshot();
     this.menu.hass = hass;
     const balance = this.configuredBalance ? hass.states[this.configuredBalance] :
       hass.states[this.balanceId] ??
       Object.values(hass.states).find(entity => entity.attributes.lahems2_view === "energy_balance");
     this.balanceId = balance?.entity_id;
     const tariffIds = balance?.attributes.tariff_entity_ids ?? {};
-    const watched = [balance, hass.user?.is_admin, hass.states[tariffIds.import], hass.states[tariffIds.export]];
+    const watched = [balance, this.snapshot, hass.user?.is_admin, hass.states[tariffIds.import], hass.states[tariffIds.export]];
     if (watched.some((state, index) => state !== this.watched?.[index]) || !this.watched) {
       this.watched = watched;
       this.render();
     }
-    const ids = [...new Set((balance?.attributes.batteries ?? [])
+    const ids = [...new Set((this.snapshot?.energy_balance?.batteries ?? balance?.attributes.batteries ?? [])
       .map(battery => battery.soc_entity_id).filter(Boolean))];
     if ((this.chart.hidden || this.overviewPage.hidden) && this.dashboardSection) return;
     if (ids.length && this.isConnected && !this.loading &&
@@ -393,7 +424,7 @@ class Lahems2BatteryPanel extends HTMLElement {
   render() {
     const hass = this._hass;
     const states = hass.states;
-    const data = states[this.balanceId]?.attributes ?? {};
+    const data = {...states[this.balanceId]?.attributes, ...this.snapshot?.energy_balance};
     this.fleetActive = Date.parse(data.fleet_active_until) > Date.now();
     const devices = (data.batteries ?? []).map((battery, index) => {
       const id = battery.soc_entity_id;

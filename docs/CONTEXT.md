@@ -22,8 +22,9 @@ top-level folder.
 ## Integration setup
 
 `__init__.py`. `async_setup` registers static paths for the panel JS files under
-`/lahems2-assets/` and the four websocket commands (`lahems2/meter_review`,
-`lahems2/battery_mode`, `lahems2/fleet_dispatch`, `lahems2/fleet_test`).
+`/lahems2-assets/` and the websocket commands (`lahems2/meter_review`,
+`lahems2/battery_mode`, `lahems2/fleet_dispatch`, `lahems2/fleet_test`,
+`lahems2/subscribe_snapshot`).
 `async_setup_entry` forwards the sensor platform and registers four panels via
 `panel_custom.async_register_panel` (`_PANELS` tuple: path, element name, title,
 icon, file). `module_url` has no `?v=` cache-busting query yet. There is no
@@ -59,16 +60,17 @@ picks the primary or backup P1 meter with recovery delay.
 `sensor.py`. `SnapshotCoordinator(DataUpdateCoordinator[dict])` is created in the
 platform's `async_setup_entry` and stored as `entry.runtime_data`. `start()`
 listens to registry events, a timer (60 s, faster with phase meters) and state
-changes of all bound entities; every change calls `_refresh`, which rebuilds the
-whole snapshot and writes all sensors. Background tasks fill caches for plan,
+changes of all bound entities. A two-second debouncer rebuilds immediately on
+the first event and coalesces events during the cooldown into one trailing
+refresh. Background tasks fill caches for plan,
 thermal fit, solar, weather, demand and battery review.
 Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
 `WoodStove`, `P1MeterStatus`, `ConfiguredInput` (mirror per input). They use
 `has_entity_name`, `translation_key` (see `translations/en.json` → `entity.sensor`),
-`_attr_icon`, and large `extra_state_attributes` with `_unrecorded_attributes`.
+`_attr_icon`, and compact `extra_state_attributes` with `_unrecorded_attributes`.
 Status values are English strings (not ENUM yet). `PARALLEL_UPDATES` is unset.
 Panels find their sensor by the `lahems2_view` attribute. Energy Balance exposes
-configured batteries and `tariff_entity_ids` for import and export. Each tariff
+measured flows and `tariff_entity_ids` for import and export. Each tariff
 ID comes from the forecast binding when configured, otherwise the price binding.
 
 ## Planning and forecasts
@@ -122,8 +124,11 @@ Plain `HTMLElement` web components, no build step, DOM built with
 (`lahems2-batteries-panel`), `meter-panel.js` (admin P1 check), `fleet-test-panel.js`
 (admin), `lovelace.js` (cards that extend the panels). They read sensor attributes
 from `hass.states` and call `this._hass.callWS({type: "lahems2/..."})`.
-The Batteries panel reads the profile-backed Energy Balance attributes and
-links to Configure when there are no configured batteries. The legacy EcoFlow
+The Overview and Batteries panels subscribe to `lahems2/subscribe_snapshot` for
+plan, battery, input and stove detail. The stream follows the corresponding
+sensors’ read permissions and carries fleet offers computed when the coordinator
+publishes a plan or refreshes the snapshot. The Batteries panel links to
+Configure when there are no configured batteries. The legacy EcoFlow
 card section opens the standard outlook.
 `customElements.define` is unguarded. Colours partly literal hex. Text is English.
 

@@ -9,8 +9,9 @@ import pytest
 import yaml
 from homeassistant import config_entries
 from homeassistant.components import frontend
-from homeassistant.core import SupportsResponse
+from homeassistant.core import SupportsResponse, callback
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
@@ -30,6 +31,19 @@ THERMOSTAT = "climate.heat_pump"
 GRID = "sensor.grid_power"
 RELAY_ENTITY = "switch.pellet_heat_request"
 UNASSIGNED = "sensor.unassigned_temperature"
+
+
+@pytest.fixture(autouse=True)
+def immediate_snapshot_updates():
+    """Keep these integration scenarios independent of the refresh interval."""
+    class ImmediateDebouncer(Debouncer):
+        @callback
+        def async_schedule_call(self):
+            if self.function is not None:
+                self.function()
+
+    with patch("custom_components.lahems2.sensor.Debouncer", ImmediateDebouncer):
+        yield
 
 
 @pytest.fixture
@@ -179,7 +193,7 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     assert (await client.receive_json())["result"] == {"reported": True, "option": "Zero on meter", "helper": True}
     await hass.async_block_till_done()
     energy = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
-    assert hass.states.get(energy).attributes["battery_controls"][0]["current"] == "nom"
+    assert entry.runtime_data.snapshot_payload()["energy_balance"]["battery_controls"][0]["current"] == "nom"
 
     hass.states.async_set(guard, "off")
     await client.send_json({**command, "id": 4, "mode": "pause"})
@@ -338,7 +352,7 @@ def status(hass, entry):
     assert entity_id
     state = hass.states.get(entity_id)
     assert state
-    return state.attributes
+    return {**state.attributes, **entry.runtime_data.snapshot_payload()["data_status"]}
 
 
 @pytest.mark.parametrize("with_relay", [False, True])
@@ -575,14 +589,13 @@ async def test_shadow_plan_reads_live_sources_and_stops_at_missing_quarter(hass,
     with patch("custom_components.lahems2.sensor.utcnow", return_value=start):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
-        entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
-        plan = hass.states.get(entity_id).attributes["shadow_plan"]
+        plan = entry.runtime_data.snapshot_payload()["energy_balance"]["shadow_plan"]
         assert plan["status"] == "Available"
         assert len(plan["intervals"]) == 2
         assert plan["proposed_cost"] < plan["baseline_cost"]
         hass.states.async_set(prices, "unavailable")
         await hass.async_block_till_done()
-        assert hass.states.get(entity_id).attributes["shadow_plan"]["status"] == "Waiting for forecasts"
+        assert entry.runtime_data.snapshot_payload()["energy_balance"]["shadow_plan"]["status"] == "Waiting for forecasts"
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -628,8 +641,7 @@ async def test_room_forecast_and_strategies_use_configured_space_heat_sources(ha
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
-        entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
-        plan = hass.states.get(entity_id).attributes["shadow_plan"]
+        plan = entry.runtime_data.snapshot_payload()["energy_balance"]["shadow_plan"]
         calibration.assert_awaited_once_with(hass, now, (UNASSIGNED, outdoor, power))
         assert plan["thermal"]["outdoor_source"] == "Outdoor forecast"
         assert plan["thermal"]["status"] == "Heating shifted"
@@ -668,7 +680,7 @@ async def test_pellet_stove_monitors_multiple_room_sources_without_switch(hass, 
     hass.states.async_set(stock, "25", {"unit_of_measurement": "%"})
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).attributes["stock_kg"] == 3
-    assert len(hass.states.get(entity_id).attributes["rooms"]) == 3
+    assert len(entry.runtime_data.snapshot_payload()["actual"]["pellet_stove"]["rooms"]) == 3
     device = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, f"{entry.entry_id}_pellet_stove"), entry.entry_id,
     )
@@ -1081,7 +1093,7 @@ async def test_energy_balance_and_external_schedule(hass, household):
     assert attributes["ev_w"] == -1500
     assert attributes["pv_w"] is None
     assert attributes["unallocated_load_w"] == 500
-    assert attributes["external_ev_schedule"] == [
+    assert entry.runtime_data.snapshot_payload()["energy_balance"]["external_ev_schedule"] == [
         {"start": start.isoformat(), "end": end.isoformat(), "power_w": 0},
         {"start": end.isoformat(), "end": (end + quarter).isoformat(), "power_w": -1500},
         {"start": (end + quarter).isoformat(), "end": (end + 2 * quarter).isoformat(), "power_w": 2000},
@@ -1091,7 +1103,7 @@ async def test_energy_balance_and_external_schedule(hass, household):
     await hass.async_block_till_done()
     state = hass.states.get(entity_id)
     assert state.state == "Unavailable"
-    assert state.attributes["external_ev_schedule"] == []
+    assert entry.runtime_data.snapshot_payload()["energy_balance"]["external_ev_schedule"] == []
 
     hass.states.async_set("sensor.ev_plan", "active", {"intervals": [
         {"start": (current_quarter - quarter).isoformat(), "end": current_quarter.isoformat(), "power_w": 1500},
@@ -1099,7 +1111,7 @@ async def test_energy_balance_and_external_schedule(hass, household):
     await hass.async_block_till_done()
     state = hass.states.get(entity_id)
     assert state.state == "Expired"
-    assert state.attributes["external_ev_schedule"] == []
+    assert entry.runtime_data.snapshot_payload()["energy_balance"]["external_ev_schedule"] == []
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert not frontend.async_panel_exists(hass, "lahems2-overview")

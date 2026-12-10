@@ -11,6 +11,8 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.debounce import Debouncer
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -39,7 +41,11 @@ from .planning import propose
 from .shadow_plan import compare_strategies
 from .thermal import COMFORT_TOLERANCE, DEFAULT_TOLERANCE, HEAT_SHIFT, celsius
 from .thermal_history import async_fit_from_history
+from .websocket import SIGNAL_SNAPSHOT
 
+_ENERGY_DETAILS = frozenset({
+    "external_ev_schedule", "batteries", "phase_diagnostics", "battery_schedules", "battery_controls",
+})
 _LOGGER = logging.getLogger(__name__)
 _P1_DEVICES = {
     "grid": ("grid_meter", "primary", "Primary P1 meter"),
@@ -154,6 +160,9 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         super().__init__(hass, _LOGGER, name="LAHEMS2", config_entry=entry)
         self.profile = entry.options or entry.data
         self._entry = entry
+        self._refresh_debouncer = Debouncer(
+            hass, _LOGGER, cooldown=2, immediate=True, function=self._refresh,
+        )
         self._inputs = Inputs(hass)
         self._watched_ids = set()
         self._stop_watching = None
@@ -176,14 +185,15 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
     @callback
     def start(self) -> None:
         for event in ("entity_registry_updated", "device_registry_updated", "area_registry_updated"):
-            self._entry.async_on_unload(self.hass.bus.async_listen(event, self._refresh))
+            self._entry.async_on_unload(self.hass.bus.async_listen(event, self._request_snapshot_refresh))
         refresh_seconds = 60
         if (PHASE_METER_ROLES.keys() | BACKUP_METER_ROLES.keys()) & self.profile.get(BINDINGS, {}).keys():
             max_age = self.profile.get(SETTINGS, {}).get(PHASE_METER_MAX_AGE, FRESHNESS_DEFAULTS[PHASE_METER_MAX_AGE])
             refresh_seconds = min(refresh_seconds, max(1, max_age * 20))
         self._entry.async_on_unload(
-            async_track_time_interval(self.hass, self._refresh, timedelta(seconds=refresh_seconds))
+            async_track_time_interval(self.hass, self._request_snapshot_refresh, timedelta(seconds=refresh_seconds))
         )
+        self._entry.async_on_unload(self._refresh_debouncer.async_shutdown)
         self._entry.async_on_unload(self._unwatch)
         self._refresh()
 
@@ -194,7 +204,11 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             self._stop_watching = None
 
     @callback
-    def _refresh(self, _event=None) -> None:
+    def _request_snapshot_refresh(self, _event) -> None:
+        self._refresh_debouncer.async_schedule_call()
+
+    @callback
+    def _refresh(self) -> None:
         snapshot = self._inputs.snapshot(self.profile)
         controls = battery_controls(self.hass, self.profile.get(BATTERIES, []))
         snapshot["energy"]["battery_controls"] = controls
@@ -208,7 +222,7 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             self._unwatch()
             self._watched_ids = entity_ids
             if entity_ids:
-                self._stop_watching = async_track_state_change_event(self.hass, entity_ids, self._refresh)
+                self._stop_watching = async_track_state_change_event(self.hass, entity_ids, self._request_snapshot_refresh)
 
         area = self.profile.get(AREA)
         proposal = propose(snapshot, self.profile.get(SETTINGS, {}), self.hass.config.currency)
@@ -254,7 +268,7 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
                 self._plan_task = self._entry.async_create_background_task(
                     self.hass, self._calculate_plan(), "LAHEMS2 shadow plan", eager_start=False,
                 )
-        self.async_set_updated_data({
+        self._publish_snapshot({
             "preferred_area": self._inputs.area_name(area) if area else None,
             "snapshot": snapshot,
             "proposal": proposal,
@@ -263,7 +277,43 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             "demand_note": demand_note,
             "battery_review": self._battery_review,
             "battery_coordination": preview_dispatch(snapshot, self._plan, self.profile.get(SETTINGS, {}), now),
+        }, now)
+
+    @callback
+    def _publish_snapshot(self, data, now):
+        _, offers = fleet_offers(
+            self.hass, self.profile, data["snapshot"], data["battery_coordination"], now,
+        )
+        self.async_set_updated_data({
+            **data,
+            "fleet_offers": {
+                mode: {key: value for key, value in offer.items() if key != "request"}
+                for mode, offer in offers.items()
+            },
+            "fleet_active_until": (expiry.isoformat() if (expiry := self.hass.data.get(FLEET_LEASE)) else None),
         })
+        self._send_snapshot()
+
+    @callback
+    def _send_snapshot(self):
+        async_dispatcher_send(self.hass, SIGNAL_SNAPSHOT, self._entry.entry_id, self.snapshot_payload())
+
+    @callback
+    def snapshot_payload(self):
+        """Return the details streamed to panels."""
+        data = self.data
+        energy = data["snapshot"]["energy"]
+        return {
+            "energy_balance": {
+                **{key: energy[key] for key in _ENERGY_DETAILS if key in energy},
+                **{key: data[key] for key in (
+                    "shadow_plan", "thermal_note", "demand_note", "battery_review",
+                    "battery_coordination", "fleet_offers", "fleet_active_until",
+                )},
+            },
+            "data_status": {"roles": data["snapshot"]["roles"]},
+            "actual": {"pellet_stove": data["snapshot"]["pellet_stove"]},
+        }
 
     def _historical_demand(self, snapshot, now):
         if "recorder" not in self.hass.config.components:
@@ -454,10 +504,10 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
                     self._plan = result
                     now = utcnow()
                     snapshot = self.data["snapshot"]
-                    self.async_set_updated_data({
+                    self._publish_snapshot({
                         **self.data, "shadow_plan": result,
                         "battery_coordination": preview_dispatch(snapshot, result, self.profile.get(SETTINGS, {}), now),
-                    })
+                    }, now)
                     try:
                         if snapshot["energy"]["batteries"]:
                             await self.battery_recorder.async_freeze(result, snapshot["energy"], now)
@@ -476,7 +526,8 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
             return
         finally:
             self._battery_review_task = None
-        self.async_set_updated_data({**self.data, "battery_review": self._battery_review})
+        self.data = {**self.data, "battery_review": self._battery_review}
+        self._send_snapshot()
 
 
 class SnapshotSensor(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
@@ -519,7 +570,6 @@ class DataStatus(SnapshotSensor):
         return {
             "mode": operating_mode_label(self.coordinator.profile),
             "preferred_area": data["preferred_area"],
-            "roles": snapshot["roles"],
             **({"grid_meter_status": meter} if (meter := snapshot["energy"].get("grid_meter_status")) else {}),
             "active_indoor_temperature": snapshot["active_indoor_temperature"],
             "active_indoor_source": snapshot["active_indoor_source"],
@@ -624,11 +674,6 @@ class Actual(SnapshotSensor):
             "comfort_target": thermostat.get("comfort_target"),
             "comfort_target_unit": thermostat.get("comfort_target_unit"),
             "heat_pump_power_w": watts(heat_pump["reading"], heat_pump["unit"]) if heat_pump["usable"] else None,
-            "pellet_stove": snapshot["pellet_stove"],
-            "inputs": {
-                label: {key: reading[key] for key in ("reading", "unit", "status", "usable")}
-                for label, reading in snapshot["roles"].items() if reading["entity_id"]
-            },
         }
 
 
@@ -649,7 +694,8 @@ class PelletStove(SnapshotSensor):
 
     @property
     def extra_state_attributes(self):
-        return self.coordinator.data["snapshot"]["pellet_stove"]
+        stove = self.coordinator.data["snapshot"]["pellet_stove"]
+        return {key: value for key, value in stove.items() if key != "rooms"}
 
 
 class WoodStove(SnapshotSensor):
@@ -713,9 +759,6 @@ class EnergyBalance(SnapshotSensor):
     @property
     def extra_state_attributes(self) -> dict:
         data = self.coordinator.data
-        _, offers = fleet_offers(
-            self.hass, self.coordinator.profile, data["snapshot"], data["battery_coordination"], utcnow(),
-        )
         roles = data["snapshot"]["roles"]
         return {
             "tariff_entity_ids": {
@@ -723,14 +766,7 @@ class EnergyBalance(SnapshotSensor):
                 or roles[ROLES[f"{kind}_price"].label]["entity_id"]
                 for kind in ("import", "export")
             },
-            **data["snapshot"]["energy"], "shadow_plan": data["shadow_plan"],
+            **{key: value for key, value in data["snapshot"]["energy"].items() if key not in _ENERGY_DETAILS},
             "mode": operating_mode_label(self.coordinator.profile),
             "live_mode": live_mode_enabled(self.coordinator.profile),
-            "battery_review": data["battery_review"],
-            "battery_coordination": data["battery_coordination"],
-            "fleet_offers": {mode: {key: value for key, value in offer.items() if key != "request"}
-                             for mode, offer in offers.items()},
-            "fleet_active_until": (expiry.isoformat() if (expiry := self.hass.data.get(FLEET_LEASE)) else None),
-            **({"thermal_note": data["thermal_note"]} if data["thermal_note"] else {}),
-            **({"demand_note": data["demand_note"]} if data["demand_note"] else {}),
         }

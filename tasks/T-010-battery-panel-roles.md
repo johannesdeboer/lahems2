@@ -33,3 +33,4 @@ Decide where the panel gets roles: the `energy_balance` sensor attributes alread
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
 - 2026-12-10: Exposed profile tariff entity IDs on Energy Balance for T-011 to carry forward, removed installation-specific battery inputs, and mapped the legacy card to Outlook. The entity scan, both pytest runs, and a frontend fixture passed. Test HA verification remains open.
+- 2026-12-10: Addressed PR #34 review with repeatable tariff and panel regression tests, updated the frontend context and changelog, and passed the full test suite.

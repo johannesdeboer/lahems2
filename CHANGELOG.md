@@ -7,6 +7,10 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- The Batteries panel shows batteries and tariff prices from your LAHEMS2
+  configuration and links to Configure if no batteries are set up. The former
+  EcoFlow-specific card now opens the standard battery outlook.
+
 ## [0.5.0-beta.1] - 2026-12
 
 First pre-release from the `next` branch. The integration code is unchanged from

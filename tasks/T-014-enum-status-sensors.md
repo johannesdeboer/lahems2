@@ -33,3 +33,4 @@ Changing the state values is a breaking change for automations and for the panel
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
 
 - 2026-12-10: Completed the three existing ENUM conversions with translated P1 input failure states and option/translation parity coverage. The panel search found no consumers of the changed state values. The acceptance and fail-fast runs each passed 72 tests and 5 subtests.
+- 2026-12-10: Verified each ENUM sensor's translation keys individually and added Home Assistant state assertions for Data status and Actual. The full suite passed all 72 tests. The sandbox blocked merging the icon update from `origin/next` and committing the follow-up.

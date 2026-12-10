@@ -951,17 +951,18 @@ def test_enum_sensor_options_match_translations():
         and cls.__module__ == sensor.__name__
         and issubclass(cls, sensor.SensorEntity)
     )
-    options = {
-        entity.translation_key: set(entity.options)
-        for entity in entities
-        if entity.device_class == SensorDeviceClass.ENUM
-    }
-    assert options == {
+    translated_states = {
         key: set(entity["state"])
         for key, entity in translations.items()
         if "state" in entity
     }
-    assert {"data_status", "actual", "p1_status"} <= options.keys()
+    enum_keys = set()
+    for entity in entities:
+        if entity.device_class == SensorDeviceClass.ENUM:
+            assert set(entity.options) == translated_states[entity.translation_key]
+            enum_keys.add(entity.translation_key)
+    assert enum_keys == translated_states.keys()
+    assert {"data_status", "actual", "p1_status"} <= enum_keys
 
 
 async def test_data_status_and_temperature_fallback(hass, household):
@@ -982,6 +983,8 @@ async def test_data_status_and_temperature_fallback(hass, household):
 
     hass.states.async_set(backup, "unavailable", {"device_class": "temperature"})
     await hass.async_block_till_done()
+    status_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_data_status")
+    assert hass.states.get(status_id).state == "check_inputs"
     attrs = status(hass, entry)
     assert attrs["roles"]["Backup indoor temperature"]["status"] == "Unavailable"
     assert attrs["roles"]["Import price"]["status"] == "Missing source"
@@ -1058,6 +1061,7 @@ async def test_actual_and_proposed_update_without_device_calls(hass, household):
         registry = er.async_get(hass)
         actual_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_actual")
         proposed_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_proposed")
+        assert hass.states.get(actual_id).state == "monitoring"
         assert hass.states.get(actual_id).attributes["indoor_temperature"] == "19.5"
         assert hass.states.get(proposed_id).state == "Heat pump is the baseline"
 

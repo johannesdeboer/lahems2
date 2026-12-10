@@ -1147,3 +1147,31 @@ async def test_forecast_defaults_accept_weather_and_keep_existing_wood_settings(
     assert entry.options[SETTINGS][OPERATING_MODE] == LIVE
     await hass.async_block_till_done()
     assert device_registry.async_get_device_by_identifier(identifier, entry.entry_id) is None
+
+
+@pytest.mark.parametrize(
+    ("bindings", "expected"),
+    [
+        ({}, {"import": None, "export": None}),
+        ({"import_price": "sensor.buy_tariff"}, {"import": "sensor.buy_tariff", "export": None}),
+        (
+            {
+                "import_price": "sensor.buy_tariff",
+                "import_tariff_forecast": "sensor.buy_forecast",
+                "export_price": "sensor.sell_tariff",
+            },
+            {"import": "sensor.buy_forecast", "export": "sensor.sell_tariff"},
+        ),
+    ],
+)
+async def test_energy_balance_exposes_configured_tariff_ids(hass, household, bindings, expected):
+    inputs = Inputs(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        BINDINGS: {role: inputs.bind(entity_id) for role, entity_id in bindings.items()},
+    })
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
+    assert hass.states.get(entity_id).attributes["tariff_entity_ids"] == expected

@@ -67,7 +67,9 @@ Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
 `has_entity_name`, `translation_key` (see `translations/en.json` → `entity.sensor`),
 `_attr_icon`, and large `extra_state_attributes` with `_unrecorded_attributes`.
 Status values are English strings (not ENUM yet). `PARALLEL_UPDATES` is unset.
-Panels find their sensor by the `lahems2_view` attribute.
+Panels find their sensor by the `lahems2_view` attribute. Energy Balance exposes
+configured batteries and `tariff_entity_ids` for import and export. Each tariff
+ID comes from the forecast binding when configured, otherwise the price binding.
 
 ## Planning and forecasts
 
@@ -117,10 +119,12 @@ Recorder calls run in the recorder executor (`get_instance(hass).async_add_execu
 Plain `HTMLElement` web components, no build step, DOM built with
 `createElement`/`textContent` (keep it that way: no `innerHTML` with data).
 `dashboard.js` overview (`lahems2-overview-panel`), `battery-panel.js`
-(`lahems2-batteries-panel`; contains hard-coded EcoFlow and price entity ids at
-the top, to be removed), `meter-panel.js` (admin P1 check), `fleet-test-panel.js`
+(`lahems2-batteries-panel`), `meter-panel.js` (admin P1 check), `fleet-test-panel.js`
 (admin), `lovelace.js` (cards that extend the panels). They read sensor attributes
 from `hass.states` and call `this._hass.callWS({type: "lahems2/..."})`.
+The Batteries panel reads the profile-backed Energy Balance attributes and
+links to Configure when there are no configured batteries. The legacy EcoFlow
+card section opens the standard outlook.
 `customElements.define` is unguarded. Colours partly literal hex. Text is English.
 
 ## Tests

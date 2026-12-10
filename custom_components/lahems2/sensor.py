@@ -5,7 +5,7 @@ from asyncio import gather, timeout
 from datetime import timedelta
 from hashlib import sha256
 
-from homeassistant.components.sensor import SensorEntity
+from homeassistant.components.sensor import SensorEntity, SensorDeviceClass
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
@@ -554,6 +554,8 @@ class DataStatus(SnapshotSensor):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _unrecorded_attributes = frozenset({"roles", "active_indoor_temperature"})
     _attr_icon = "mdi:list-status"
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["ready", "check_inputs"]
 
     @property
     def native_value(self) -> str:
@@ -561,7 +563,7 @@ class DataStatus(SnapshotSensor):
             reading["status"] in {"Available", "Not configured"}
             for reading in self.coordinator.data["snapshot"]["roles"].values()
         )
-        return "Ready" if complete else "Check inputs"
+        return "ready" if complete else "check_inputs"
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -584,6 +586,8 @@ class P1MeterStatus(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_icon = "mdi:meter-electric-outline"
     _unrecorded_attributes = frozenset({"last_reported"})
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["active", "standby", "phase_readings_incomplete", "shared_sources", "active_total_power_only"]
 
     def __init__(self, coordinator, entry, group, key, source, name):
         super().__init__(coordinator)
@@ -600,12 +604,12 @@ class P1MeterStatus(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
         status = snapshot["energy"].get("grid_meter_status", {})
         quality = status.get(f"{self._source}_quality")
         if quality == "shared_sources":
-            return "Shared sources"
+            return "shared_sources"
         if not row["usable"]:
             return row["status"]
         if status and status["source"] != self._source:
-            return "Standby" if quality == "complete" else "Phase readings incomplete"
-        return "Active · total power only" if quality == "total_only" else "Active"
+            return "standby" if quality == "complete" else "phase_readings_incomplete"
+        return "active_total_power_only" if quality == "total_only" else "active"
 
     @property
     def extra_state_attributes(self) -> dict:
@@ -656,10 +660,12 @@ class Actual(SnapshotSensor):
     _attr_translation_key = "actual"
     _attr_icon = "mdi:home-thermometer-outline"
     _unrecorded_attributes = frozenset({"inputs", "pellet_stove"})
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = ["monitoring", "indoor_temperature_unavailable"]
 
     @property
     def native_value(self) -> str:
-        return "Monitoring" if self.coordinator.data["snapshot"]["active_indoor_temperature"] else "Indoor temperature unavailable"
+        return "monitoring" if self.coordinator.data["snapshot"]["active_indoor_temperature"] else "indoor_temperature_unavailable"
 
     @property
     def extra_state_attributes(self) -> dict:

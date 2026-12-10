@@ -4,7 +4,7 @@ title: Add diagnostics with redaction
 executor: local
 size: S
 phase: 1
-status: backlog
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/fleet_test.py]
@@ -30,3 +30,4 @@ Implement `async_get_config_entry_diagnostics(hass, entry)` in `diagnostics.py` 
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-10: escalated (local attempt left empty files); added diagnostics.py and tests, redacting names, areas, places and token/password keys; tests pass (claude).

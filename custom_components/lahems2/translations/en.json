@@ -515,16 +515,41 @@
   "entity": {
     "sensor": {
       "data_status": {
-        "name": "Data Status"
+        "name": "Data status",
+        "state": {
+          "ready": "Ready",
+          "check_inputs": "Check inputs"
+        }
       },
       "p1_status": {
-        "name": "Status"
+        "name": "Status",
+        "state": {
+          "active": "Active",
+          "standby": "Standby",
+          "phase_readings_incomplete": "Phase readings incomplete",
+          "shared_sources": "Shared sources",
+          "active_total_power_only": "Active · total power only",
+          "not_configured": "Not configured",
+          "missing_source": "Missing source",
+          "entity_removed": "Entity removed",
+          "entity_missing": "Entity missing",
+          "entity_disabled": "Entity disabled",
+          "source_unavailable": "Unavailable",
+          "source_unknown": "Unknown",
+          "unexpected_entity_type": "Unexpected entity type",
+          "invalid_reading": "Invalid reading",
+          "stale_reading": "Stale reading"
+        }
       },
       "actual": {
-        "name": "Actual"
+        "name": "Actual",
+        "state": {
+          "monitoring": "Monitoring",
+          "indoor_temperature_unavailable": "Indoor temperature unavailable"
+        }
       },
       "energy_balance": {
-        "name": "Energy Balance"
+        "name": "Energy balance"
       },
       "proposed": {
         "name": "Proposed"

@@ -1,5 +1,6 @@
 """Exercise the setup, Configure and Data Status with Home Assistant Core."""
 
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ import pytest
 import yaml
 from homeassistant import config_entries
 from homeassistant.components import frontend
+from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.core import SupportsResponse, callback
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.debounce import Debouncer
@@ -16,6 +18,7 @@ from homeassistant.helpers import area_registry as ar, device_registry as dr, en
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.lahems2 import sensor
 from custom_components.lahems2.const import (
     BACKUP, BATTERIES, BINDINGS, DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH,
     LIVE, MODE, OPERATING_MODE, PRIMARY, RELAY, SETTINGS, SHADOW, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
@@ -865,6 +868,9 @@ async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass
         assert device.name == name
         status_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_p1_status_{source}")
         assert registry.async_get(status_id).device_id == device.id
+        assert hass.states.get(status_id).state == (
+            "source_unavailable" if source == "primary" else "active"
+        )
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -934,6 +940,31 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
     manager.async_abort(result["flow_id"])
 
 
+def test_enum_sensor_options_match_translations():
+    path = Path(sensor.__file__).with_name("translations") / "en.json"
+    translations = json.loads(path.read_text(encoding="utf-8"))["entity"]["sensor"]
+    # Home Assistant exposes these cached properties on entity instances.
+    entities = (
+        object.__new__(cls)
+        for cls in vars(sensor).values()
+        if isinstance(cls, type)
+        and cls.__module__ == sensor.__name__
+        and issubclass(cls, sensor.SensorEntity)
+    )
+    translated_states = {
+        key: set(entity["state"])
+        for key, entity in translations.items()
+        if "state" in entity
+    }
+    enum_keys = set()
+    for entity in entities:
+        if entity.device_class == SensorDeviceClass.ENUM:
+            assert set(entity.options) == translated_states[entity.translation_key]
+            enum_keys.add(entity.translation_key)
+    assert enum_keys == translated_states.keys()
+    assert {"data_status", "actual", "p1_status"} <= enum_keys
+
+
 async def test_data_status_and_temperature_fallback(hass, household):
     """Keep usable inputs when other roles go offline, move or disappear."""
     (living, bedroom), entities = household
@@ -952,6 +983,8 @@ async def test_data_status_and_temperature_fallback(hass, household):
 
     hass.states.async_set(backup, "unavailable", {"device_class": "temperature"})
     await hass.async_block_till_done()
+    status_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_data_status")
+    assert hass.states.get(status_id).state == "check_inputs"
     attrs = status(hass, entry)
     assert attrs["roles"]["Backup indoor temperature"]["status"] == "Unavailable"
     assert attrs["roles"]["Import price"]["status"] == "Missing source"
@@ -1028,6 +1061,7 @@ async def test_actual_and_proposed_update_without_device_calls(hass, household):
         registry = er.async_get(hass)
         actual_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_actual")
         proposed_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_proposed")
+        assert hass.states.get(actual_id).state == "monitoring"
         assert hass.states.get(actual_id).attributes["indoor_temperature"] == "19.5"
         assert hass.states.get(proposed_id).state == "Heat pump is the baseline"
 
@@ -1051,7 +1085,7 @@ async def test_actual_and_proposed_update_without_device_calls(hass, household):
 
         hass.states.async_set(indoor, "unavailable", {"device_class": "temperature"})
         await hass.async_block_till_done()
-        assert hass.states.get(actual_id).state == "Indoor temperature unavailable"
+        assert hass.states.get(actual_id).state == "indoor_temperature_unavailable"
         assert hass.states.get(proposed_id).state == "Waiting for comfort inputs"
         assert hass.states.get(RELAY_ENTITY).state == "off"
         call_service.assert_not_called()

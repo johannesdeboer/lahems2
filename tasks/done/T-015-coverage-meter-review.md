@@ -4,7 +4,7 @@ title: Raise test coverage of meter_review.py to 95%
 executor: local
 size: S
 phase: 1
-status: backlog
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/meter_review.py]
@@ -30,3 +30,4 @@ Write `tests/test_meter_review.py`. Read the module and test every branch shown 
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-12: Replaced the local attempt (it patched a real `hass` and called the decorated handler, so it could not pass) with tests on the undecorated handler plus a non-admin rejection check. meter_review.py: 29 statements, 100% covered; full suite 82 passed, 5 subtests. Note: with pytest-cov installed, `--cov` fails at startup locally (dbus_fast ValueError while bleak loads); coverage was measured with the coverage API instead (claude).

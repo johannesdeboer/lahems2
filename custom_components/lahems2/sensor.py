@@ -553,7 +553,6 @@ class DataStatus(SnapshotSensor):
     _attr_translation_key = "data_status"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _unrecorded_attributes = frozenset({"roles", "active_indoor_temperature"})
-    _attr_icon = "mdi:list-status"
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["ready", "check_inputs"]
 
@@ -584,7 +583,6 @@ class P1MeterStatus(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
     _attr_has_entity_name = True
     _attr_translation_key = "p1_status"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:meter-electric-outline"
     _unrecorded_attributes = frozenset({"last_reported"})
     _attr_device_class = SensorDeviceClass.ENUM
     _unusable_states = {
@@ -673,7 +671,6 @@ class Actual(SnapshotSensor):
     """Display the active indoor reading and a summary of configured sources."""
 
     _attr_translation_key = "actual"
-    _attr_icon = "mdi:home-thermometer-outline"
     _unrecorded_attributes = frozenset({"inputs", "pellet_stove"})
     _attr_device_class = SensorDeviceClass.ENUM
     _attr_options = ["monitoring", "indoor_temperature_unavailable"]
@@ -704,7 +701,6 @@ class PelletStove(SnapshotSensor):
     """Expose the monitored stove as its own Home Assistant device."""
 
     _attr_translation_key = "pellet_stove"
-    _attr_icon = "mdi:fireplace"
     _unrecorded_attributes = frozenset({"stock_kg", "rooms", "heat_request"})
 
     def __init__(self, coordinator, entry):
@@ -726,7 +722,6 @@ class WoodStove(SnapshotSensor):
 
     _attr_translation_key = "wood_stove"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
-    _attr_icon = "mdi:fireplace"
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry)
@@ -751,7 +746,6 @@ class Proposed(SnapshotSensor):
     """Explain a heating recommendation without making device calls."""
 
     _attr_translation_key = "proposed"
-    _attr_icon = "mdi:lightbulb-outline"
 
     @property
     def native_value(self) -> str:
@@ -769,7 +763,6 @@ class EnergyBalance(SnapshotSensor):
     """Expose normalized measured flows and the external EV plan."""
 
     _attr_translation_key = "energy_balance"
-    _attr_icon = "mdi:transmission-tower"
     _unrecorded_attributes = frozenset({
         "external_ev_schedule", "batteries", "shadow_plan", "thermal_note", "demand_note", "battery_review", "battery_coordination",
         "phase_diagnostics", "battery_schedules", "battery_controls", "fleet_offers",

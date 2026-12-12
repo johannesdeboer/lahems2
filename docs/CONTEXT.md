@@ -67,8 +67,9 @@ thermal fit, solar, weather, demand and battery review.
 Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
 `WoodStove`, `P1MeterStatus`, `ConfiguredInput` (mirror per input). They use
 `has_entity_name`, `translation_key` (see `translations/en.json` → `entity.sensor`),
-`_attr_icon`, and compact `extra_state_attributes` with `_unrecorded_attributes`.
-Data status, Actual and P1 meter status use ENUM keys with translated labels.
+default icons in `icons.json` for translated sensors, and compact
+`extra_state_attributes` with `_unrecorded_attributes`.
+Data status, Actual and P1 meter status use ENUM keys with translated states.
 `PARALLEL_UPDATES` is unset.
 Panels find their sensor by the `lahems2_view` attribute. Energy Balance exposes
 measured flows and `tariff_entity_ids` for import and export. Each tariff

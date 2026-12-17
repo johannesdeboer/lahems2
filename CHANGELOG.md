@@ -7,6 +7,8 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- The README now gives an overview, the roadmap, the development setup and how to
+  contribute. Step-by-step instructions moved to `docs/USER-GUIDE.md`.
 - Data status, Actual and P1 meter status show translated labels. Update any
   automations that match their old English state values to use the new keys
   (for example, `check_inputs`, `monitoring`, and `standby`).

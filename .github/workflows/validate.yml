@@ -25,6 +25,7 @@ jobs:
           path: |
             custom_components/lahems2/
             README.md
+            docs/USER-GUIDE.md
             docs/shadow-mode-card.yaml
             docs/energy-planning-roadmap.md
             docs/v2g-liberty-schedule.md

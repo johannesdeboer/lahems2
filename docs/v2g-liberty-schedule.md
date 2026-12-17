@@ -39,4 +39,4 @@ Assistant until its interval horizon expires or the app starts again and clears
 it. Treat these intervals as Shadow Mode planning inputs.
 
 Other bidirectional controllers can publish their accepted plan to any
-Home Assistant sensor using the [same interval format](../README.md#read-energy-balance).
+Home Assistant sensor using the [same interval format](USER-GUIDE.md#read-energy-balance).

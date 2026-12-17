@@ -14,7 +14,7 @@ will compare schedules in Shadow Mode.
 
 Select V2G Liberty's measured charger power for **Measured EV power**.
 Its current scheduled power sensor reports one setpoint. A full plan requires
-a timestamped series via the [external schedule input](../README.md#read-energy-balance).
+a timestamped series via the [external schedule input](USER-GUIDE.md#read-energy-balance).
 The [V2G Liberty schedule export](v2g-liberty-schedule.md) publishes that series
 once V2G Liberty has accepted the plan.
 
@@ -42,10 +42,10 @@ This makes the plan available for inspection before it is used in optimisation.
    intentional transfers only when explicitly modelled and enabled, and account
    for conversion losses.
 
-   The [battery comparison](../README.md#compare-a-stationary-battery-plan-in-shadow-mode)
-   implements the first part of this milestone. The [local heat comparison](../README.md#include-the-heat-pump-and-pellet-stove-in-shadow-mode)
+   The [battery comparison](USER-GUIDE.md#compare-a-stationary-battery-plan-in-shadow-mode)
+   implements the first part of this milestone. The [local heat comparison](USER-GUIDE.md#include-the-heat-pump-and-pellet-stove-in-shadow-mode)
    adds optional pellet substitution within its available fuel and useful heat
-   limits. The [room forecast](../README.md#predict-room-temperature-and-compare-space-heating-costs)
+   limits. The [room forecast](USER-GUIDE.md#predict-room-temperature-and-compare-space-heating-costs)
    adds a comfort-constrained, earlier heat-pump alternative for Price trading.
    The strategy dashboard compares that objective with Zero grid exchange and
    No intervention on the same grid and EV forecasts. A manual wood stove is

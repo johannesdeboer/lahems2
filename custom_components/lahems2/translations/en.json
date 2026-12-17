@@ -223,7 +223,7 @@
       },
       "fleet_dispatch": {
         "title": "Fleet dispatch",
-        "description": "Use a supervised script that owns all listed batteries, rechecks meter and battery readings before and during the quarter, and returns all batteries to a safe state on expiry or failure. See the LAHEMS2 README for the request and response format.",
+        "description": "Use a supervised script that owns all listed batteries, rechecks meter and battery readings before and during the quarter, and returns all batteries to a safe state on expiry or failure. See the LAHEMS2 user guide (docs/USER-GUIDE.md) for the request and response format.",
         "data": {
           "enabled": "Enable manual submission of a joint quarter",
           "script": "Fleet controller script",

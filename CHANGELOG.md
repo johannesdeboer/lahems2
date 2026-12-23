@@ -7,6 +7,8 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Panels load with the integration version in their URL, so the browser shows
+  the new panels after an update instead of a cached old copy.
 - Switching to Live Mode now asks you to confirm what Live Mode may do; without
   confirmation LAHEMS2 stays in Shadow Mode. An active fleet lease is saved and
   keeps blocking manual battery commands after a Home Assistant restart until it expires.

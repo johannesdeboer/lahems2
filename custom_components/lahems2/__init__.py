@@ -9,6 +9,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
+from homeassistant.loader import async_get_integration
 
 from .battery_control import websocket_battery_mode
 from .battery_recorder import battery_predictions_store_key
@@ -58,6 +59,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Lahems2ConfigEntry) -> b
     profile = entry.options or entry.data
     hide_legacy = (profile.get(SETTINGS, {}).get(HIDE_LEGACY_DASHBOARDS, False)
                    and frontend.async_panel_exists(hass, LOVELACE_DASHBOARD_PATH))
+    version = (await async_get_integration(hass, DOMAIN)).version
     for path, component, title, icon, filename in _PANELS:
         await panel_custom.async_register_panel(
             hass,
@@ -65,7 +67,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Lahems2ConfigEntry) -> b
             webcomponent_name=component,
             sidebar_title=None if hide_legacy else title,
             sidebar_icon=None if hide_legacy else icon,
-            module_url=f"{_ASSETS}/{filename}",
+            module_url=f"{_ASSETS}/{filename}?v={version}",
             require_admin=path in {PANEL_PATH, FLEET_TEST_PATH},
         )
     return True

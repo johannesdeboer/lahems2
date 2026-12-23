@@ -748,4 +748,4 @@ class Lahems2Overview extends HTMLElement {
   }
 }
 
-customElements.define("lahems2-overview-panel", Lahems2Overview);
+if (!customElements.get("lahems2-overview-panel")) customElements.define("lahems2-overview-panel", Lahems2Overview);

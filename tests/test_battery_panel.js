@@ -21,7 +21,7 @@ const document = {
   createElementNS: () => new TestElement(),
 };
 let BatteryPanel;
-const customElements = {define: (_name, component) => { BatteryPanel = component; }};
+const customElements = {get: () => undefined, define: (_name, component) => { BatteryPanel = component; }};
 const source = fs.readFileSync(path.join(__dirname, "../custom_components/lahems2/battery-panel.js"), "utf8");
 const {pricePoints} = vm.runInNewContext(source + "\n({pricePoints});", {
   HTMLElement: TestElement, document, customElements,

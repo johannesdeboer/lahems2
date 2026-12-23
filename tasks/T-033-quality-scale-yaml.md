@@ -1,10 +1,10 @@
 ---
 id: T-033
 title: Add quality_scale.yaml
-executor: local
+executor: codex
 size: S
 phase: 2
-status: backlog
+status: ready
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/manifest.json]
@@ -31,3 +31,4 @@ Use the v0.4.0 audit table (Bronze to Platinum) as the starting status; mark rul
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: Phase 1 review (T-027): ready, moved local to codex. Only hassfest in CI checks the result, so a local run cannot verify it, and 1 of 12 local Phase 1 tasks passed without help (claude).

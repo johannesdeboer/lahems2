@@ -1,10 +1,10 @@
 ---
 id: T-027
-title: Phase 1 review: update the roadmap
+title: "Phase 1 review: update the roadmap"
 executor: claude
 size: S
 phase: 1
-status: backlog
+status: review
 shape: scout
 depends_on: [T-010, T-011, T-012, T-013, T-015, T-016, T-017, T-018, T-022]
 files: [tasks/]
@@ -27,3 +27,4 @@ The roadmap is the Claude Doc linked in the project (not in this repo): update i
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: Gate passes (coverage 95.4%, 153 tests; no personal entity ids). Wrote reports/T-027.md; Phase 2 tasks set ready (T-031 first, T-033 to codex), closed T-044, fixed done/ statuses. Roadmap doc not edited: no link in repo; paste section 4 (claude).

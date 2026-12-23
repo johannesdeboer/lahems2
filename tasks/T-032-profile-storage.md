@@ -4,10 +4,10 @@ title: Store the profile in one place with a migration
 executor: claude
 size: M
 phase: 2
-status: backlog
+status: ready
 shape: ship
-depends_on: []
-files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/__init__.py, custom_components/lahems2/sensor.py]
+depends_on: [T-031]
+files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/__init__.py, custom_components/lahems2/coordinator.py, custom_components/lahems2/battery_control.py, custom_components/lahems2/fleet_dispatch.py, custom_components/lahems2/diagnostics.py, tests/, docs/CONTEXT.md, CHANGELOG.md]
 new_files: []
 context: [Config flow, Profile and roles]
 attempts: 0
@@ -26,8 +26,9 @@ python -c "import homeassistant; import pytest; raise SystemExit(pytest.main())"
 
 ## Context
 
-Plan together with the Phase 2 config-flow collapse; it may replace most of this.
+`entry.options or entry.data` is read in __init__.py, coordinator.py, config_flow.py (2x), battery_control.py, fleet_dispatch.py (2x) and diagnostics.py. Two are Live Mode checks (`live_mode_enabled`): claude only, and the migrated entry must keep `live_mode` and its confirmation. No config-flow collapse task exists; do this one on its own.
 
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: Phase 1 review (T-027): ready after T-031 (both edit battery_control.py and fleet_dispatch.py). Listed every file that reads the profile (claude).

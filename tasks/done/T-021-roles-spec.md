@@ -4,7 +4,7 @@ title: Write the entity-role spec
 executor: chatgpt
 size: M
 phase: 1
-status: ready
+status: done
 shape: scout
 depends_on: []
 files: [docs/ARCHITECTURE.md]

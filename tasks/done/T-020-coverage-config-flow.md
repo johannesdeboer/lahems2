@@ -4,7 +4,7 @@ title: Cover every config flow branch
 executor: local
 size: M
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: [T-015]
 files: [custom_components/lahems2/config_flow.py]

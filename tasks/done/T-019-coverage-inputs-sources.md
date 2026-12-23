@@ -4,7 +4,7 @@ title: Raise test coverage of inputs.py and sources.py to 95%
 executor: local
 size: M
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: [T-015]
 files: [custom_components/lahems2/inputs.py, custom_components/lahems2/sources.py]

@@ -4,7 +4,7 @@ title: Move the coordinator to coordinator.py with a typed config entry
 executor: claude
 size: M
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: [T-011, T-014]
 files: [custom_components/lahems2/sensor.py, custom_components/lahems2/__init__.py]

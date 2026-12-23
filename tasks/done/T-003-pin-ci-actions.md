@@ -4,7 +4,7 @@ title: Pin CI actions to commit SHAs and add Dependabot
 executor: local-llearner
 size: S
 phase: 0
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [.github/workflows/validate.yml, .github/workflows/release.yml]

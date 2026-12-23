@@ -4,7 +4,7 @@ title: Add pre-commit with ruff, codespell and prettier checks
 executor: local-llearner
 size: S
 phase: 0
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [pyproject.toml, .github/workflows/validate.yml]

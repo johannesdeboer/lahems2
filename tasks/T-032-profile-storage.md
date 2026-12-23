@@ -4,7 +4,7 @@ title: Store the profile in one place with a migration
 executor: claude
 size: M
 phase: 2
-status: ready
+status: escalate
 shape: ship
 depends_on: [T-031]
 files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/__init__.py, custom_components/lahems2/coordinator.py, custom_components/lahems2/battery_control.py, custom_components/lahems2/fleet_dispatch.py, custom_components/lahems2/diagnostics.py, tests/, docs/CONTEXT.md, CHANGELOG.md]
@@ -32,3 +32,9 @@ python -c "import homeassistant; import pytest; raise SystemExit(pytest.main())"
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
 - 2026-12-23: Phase 1 review (T-027): ready after T-031 (both edit battery_control.py and fleet_dispatch.py). Listed every file that reads the profile (claude).
+- 2026-12-23: Codex retry escalated to Claude under AGENTS.md §§3 and 6. The profile reads in battery_control.py:151 and fleet_dispatch.py:104,135 feed Live Mode command checks. No implementation changes or acceptance run. The status command succeeded with python3 after this failure.
+
+```text
+$ python scripts/tasks.py set-status T-032 in-progress
+/bin/bash: line 1: python: command not found
+```

@@ -56,12 +56,20 @@ const STYLES = `
   dd { margin: 2px 0 0; font-size: 17px; font-weight: 600; }
   .schedule-head { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 16px; justify-content: space-between; }
   select { font: inherit; color: inherit; background: inherit; border: 1px solid var(--divider-color, #b2bfba); border-radius: 6px; padding: 6px; }
+  select:focus-visible {
+    outline: 2px solid var(--primary-color, #00796b);
+    outline-offset: 2px;
+  }
   .schedule dl { margin: 14px 0; }
   .shadow-plan dl { margin-block: 12px; }
   .strategy-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; margin-block: 14px; }
   .strategy {
     display: grid; gap: 5px; text-align: start; border: 1px solid var(--divider-color, #d3dfda);
     border-radius: 12px; padding: 12px; color: inherit; background: transparent; cursor: pointer; font: inherit;
+  }
+  .strategy:focus-visible {
+    outline: 2px solid var(--primary-color, #00796b);
+    outline-offset: 2px;
   }
   .strategy[aria-pressed="true"] { border-color: var(--primary-color, #00796b); box-shadow: inset 0 0 0 1px var(--primary-color, #00796b); }
   .strategy strong { font-size: 15px; }

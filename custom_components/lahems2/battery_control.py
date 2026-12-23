@@ -9,8 +9,9 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util.dt import utcnow
 
-from .const import BATTERIES, BINDINGS, DOMAIN
+from .const import BATTERIES, BINDINGS, DOMAIN, FLEET_LEASE
 
 CONTROL = "control"
 MODES = {
@@ -114,6 +115,10 @@ async def websocket_battery_mode(hass, connection, msg):
         connection.send_error(msg["id"], "busy", "Another battery mode request is in progress.")
         return
     async with lock:
+        now = utcnow()
+        if hass.data.get(FLEET_LEASE, now) > now:
+            connection.send_error(msg["id"], "busy", "A fleet request may still be active.")
+            return
         entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
                    if entry.state is ConfigEntryState.LOADED]
         profile = (entries[0].options or entries[0].data) if len(entries) == 1 else {}

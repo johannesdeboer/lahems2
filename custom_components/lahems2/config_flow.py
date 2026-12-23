@@ -51,6 +51,7 @@ from .const import (
     Role,
 )
 from .energy import timestamp
+from .fleet_dispatch import FLEET
 from .inputs import Inputs, matches_role
 from .meter_review import PANEL_PATH, reviews
 from .model import numeric_value
@@ -495,7 +496,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         return self.async_show_menu(
             step_id="init",
             menu_options=["energy_import", "area", "heating_source", "pellet_source", "grid", "phase_meter_device", "backup_meter_device",
-                          "solar", "ev_source", "batteries", "battery_control", "shadow_planning", "dashboard"],
+                          "solar", "ev_source", "batteries", "battery_control", "fleet_dispatch", "shadow_planning", "dashboard"],
         )
 
     async def async_step_dashboard(self, user_input=None):
@@ -974,6 +975,31 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
                 return await self.async_step_battery_controller()
             errors["battery_slot"] = "invalid_source"
         return self._form("battery_control", {vol.Required("battery_slot"): self._choice(options)}, user_input, errors)
+
+    async def async_step_fleet_dispatch(self, user_input=None):
+        previous = self._previous.get(SETTINGS, {}).get(FLEET, {})
+        values = {key: self._inputs.entity_id(binding) for key, binding in previous.items()}
+        values["enabled"] = bool(previous)
+        fields = {
+            vol.Required("enabled"): selector.BooleanSelector(),
+            vol.Optional("script"): selector.EntitySelector({"filter": [{"domain": "script"}]}),
+            vol.Optional("ready"): selector.EntitySelector({"filter": [{"domain": "binary_sensor"}]}),
+        }
+        errors = {}
+        if user_input is not None:
+            bindings = {}
+            if user_input["enabled"]:
+                for key, domain in (("script", "script"), ("ready", "binary_sensor")):
+                    entity_id = user_input.get(key, "")
+                    candidate = self._inputs.candidate(entity_id)
+                    if not candidate or candidate.disabled or entity_id.partition(".")[0] != domain:
+                        errors[key] = "invalid_entity"
+                    else:
+                        bindings[key] = self._inputs.bind(entity_id)
+            if not errors:
+                self._replace_settings((FLEET,), {FLEET: bindings} if bindings else {})
+                return self._finish()
+        return self._form("fleet_dispatch", fields, user_input if user_input is not None else values, errors)
 
     async def async_step_battery_controller(self, user_input=None):
         battery = self._profile[BATTERIES][self._battery_index]

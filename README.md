@@ -200,6 +200,37 @@ these manual mode requests. The scheduler does not use this interface to
 set battery power. Existing EcoFlow mode controls stay available until
 you configure its shared controls.
 
+### Coordinated battery dispatch
+
+The **Coordination** card previews **Trading**, **NoM**, **Pause**,
+**Max charge** and **Max discharge** for the next full quarter. Max modes
+allocate available headroom across the batteries using their power, reserve
+and grid limits. NoM previews the existing zero-grid strategy for that
+quarter. V2G Liberty remains in charge of the EV.
+
+An administrator can enable **Configure LAHEMS2 → Fleet dispatch** with a
+supervised Home Assistant script and its readiness binary sensor. When
+ready, **Submit this quarter to fleet controller** sends one reviewed batch.
+LAHEMS2 checks a fresh snapshot, phase current availability, battery limits,
+and intermediate states in which only some batteries apply their targets.
+The reviewed targets must still match. The script can accept the batch or
+decline it. Acceptance confirms receipt of the request.
+
+The script is specific to the installation and must implement an independent
+watchdog. It receives a `lahems2_request` dictionary with `request_id`,
+`mode`, `start`, `expires_at`, `expected_ev_w`, `limits_w`, and `targets`.
+Targets identify the battery by its measured-power entity and provide
+`target_w` with positive watts for charging. The script must authenticate the
+mapping locally, own those battery controllers, return promptly with
+`request_id` and a boolean `accepted`, and enforce the start and expiry
+times. Before and during the quarter the controller must recheck P1, phase
+current, SoC, EV power and device readback. On a safety failure, partial
+application, cancellation or expiry it must stop the batch and return all
+participating batteries to verified safe control independently of LAHEMS2,
+including on restart. The readiness sensor should be on only when that
+controller and its watchdog are operational. Test the script on your hardware
+before enabling the handoff.
+
 ### Battery coordination and forecast accuracy
 
 Open **Home batteries → Coordination** to compare joint battery setpoints for

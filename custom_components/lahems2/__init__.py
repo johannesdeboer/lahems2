@@ -11,6 +11,7 @@ from homeassistant.helpers.typing import ConfigType
 
 from .battery_control import websocket_battery_mode
 from .const import HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH, SETTINGS
+from .fleet_dispatch import websocket_fleet_dispatch
 from .meter_review import PANEL_PATH, websocket_meter_review
 
 _PLATFORMS = (Platform.SENSOR,)
@@ -33,6 +34,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     ])
     websocket_api.async_register_command(hass, websocket_meter_review)
     websocket_api.async_register_command(hass, websocket_battery_mode)
+    websocket_api.async_register_command(hass, websocket_fleet_dispatch)
     return True
 
 

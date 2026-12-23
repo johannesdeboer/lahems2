@@ -31,6 +31,8 @@ const STYLES = `
   button, select, textarea { font:inherit; color:inherit; background:var(--card-background-color); border:1px solid var(--divider-color); border-radius:8px; padding:8px; }
   button { cursor:pointer; } button:disabled { opacity:.5; cursor:default; }
   button:focus-visible, select:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
+  textarea:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
+  summary:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
   section { border:1px solid var(--divider-color); background:var(--card-background-color); border-radius:12px; padding:12px 16px; margin-top:12px; }
   .table { overflow:auto; } table { width:100%; border-collapse:collapse; text-align:start; }
   th, td { padding:7px; text-align:start; border-bottom:1px solid var(--divider-color); overflow-wrap:anywhere; }

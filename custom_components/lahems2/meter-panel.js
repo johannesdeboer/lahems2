@@ -56,6 +56,8 @@ class MeterCheckPanel extends HTMLElement {
           background: var(--primary-color); border-color: transparent; font-weight: 600; }
         button:disabled { opacity: .48; cursor: default; }
         button:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
+        input[type="checkbox"] { width: 16px; height: 16px; }
+        input[type="checkbox"]:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
         .message { margin: 10px 0 0; }
         @media (max-width: 550px) {
           main { margin: 12px 8px; padding: 12px; }

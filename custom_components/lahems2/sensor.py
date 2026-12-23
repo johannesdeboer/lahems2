@@ -651,8 +651,9 @@ class ConfiguredInput(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
         """Return if the sensor is available."""
         reading = self.coordinator.data["snapshot"]["roles"][self._label]
         # Check if the source entity is unavailable or unknown
-        if reading.get("entity_id"):
-            source_state = self.hass.states.get(reading["entity_id"])
+        entity_id = reading.get("entity_id")
+        if entity_id:
+            source_state = self.hass.states.get(entity_id)
             if source_state and source_state.state in ("unavailable", "unknown"):
                 return False
         return super().available and reading["status"] not in ("unavailable", "unknown")

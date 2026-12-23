@@ -142,7 +142,7 @@ card section opens the standard outlook.
 sensors and panels end to end; `test_shadow_plan.py`, `test_battery_coordination.py`,
 `test_grid_meter.py`, `test_forecast_defaults.py`, `test_model.py` test pure
 modules; `test_task_tool.py` tests `scripts/`. Coverage is 86% (v0.4.0); weakest
-are `meter_review`, `thermal_history`, `battery_recorder`, `fleet_test`.
+are `meter_review`, `thermal_history`, `fleet_test`.
 New tests: one file per module, `tests/test_<module>.py`, no network, no sleeps.
 
 ## CI and releases

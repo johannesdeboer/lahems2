@@ -45,7 +45,7 @@ def immediate_snapshot_updates():
             if self.function is not None:
                 self.function()
 
-    with patch("custom_components.lahems2.sensor.Debouncer", ImmediateDebouncer):
+    with patch("custom_components.lahems2.coordinator.Debouncer", ImmediateDebouncer):
         yield
 
 
@@ -589,7 +589,7 @@ async def test_shadow_plan_reads_live_sources_and_stops_at_missing_quarter(hass,
     })
     entry.add_to_hass(hass)
     hass.config.currency = "EUR"
-    with patch("custom_components.lahems2.sensor.utcnow", return_value=start):
+    with patch("custom_components.lahems2.coordinator.utcnow", return_value=start):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
         plan = entry.runtime_data.snapshot_payload()["energy_balance"]["shadow_plan"]
@@ -639,8 +639,8 @@ async def test_room_forecast_and_strategies_use_configured_space_heat_sources(ha
     hass.config.components.add("recorder")
     model = ThermalModel(0.02, 0.2, 1500, 0.25, 100)
     with (
-        patch("custom_components.lahems2.sensor.utcnow", return_value=now),
-        patch("custom_components.lahems2.sensor.async_fit_from_history", return_value=model) as calibration,
+        patch("custom_components.lahems2.coordinator.utcnow", return_value=now),
+        patch("custom_components.lahems2.coordinator.async_fit_from_history", return_value=model) as calibration,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)

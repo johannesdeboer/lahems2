@@ -24,7 +24,7 @@ def immediate_snapshot_updates():
             if self.function is not None:
                 self.function()
 
-    with patch("custom_components.lahems2.sensor.Debouncer", ImmediateDebouncer):
+    with patch("custom_components.lahems2.coordinator.Debouncer", ImmediateDebouncer):
         yield
 
 

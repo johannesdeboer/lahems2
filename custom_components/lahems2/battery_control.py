@@ -11,7 +11,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util.dt import utcnow
 
-from .const import BATTERIES, BINDINGS, DOMAIN, FLEET_LEASE
+from .const import BATTERIES, BINDINGS, DOMAIN, FLEET_LEASE, live_mode_enabled
 
 CONTROL = "control"
 MODES = {
@@ -122,6 +122,9 @@ async def websocket_battery_mode(hass, connection, msg):
         entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
                    if entry.state is ConfigEntryState.LOADED]
         profile = (entries[0].options or entries[0].data) if len(entries) == 1 else {}
+        if not live_mode_enabled(profile):
+            connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to send commands.")
+            return
         controls = [control for control in battery_controls(hass, profile.get(BATTERIES, []))
                     if control["id"] == msg["battery"]]
         control = controls[0] if len(controls) == 1 else {}

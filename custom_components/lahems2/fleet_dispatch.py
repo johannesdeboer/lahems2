@@ -13,7 +13,7 @@ from homeassistant.util.dt import utcnow
 
 from .battery_control import PENDING_NOM, _bound_entity, battery_controls
 from .battery_coordination import FLEET_MODES, GRID_LIMITS, transition_exceeds_limits
-from .const import BATTERIES, DOMAIN, FLEET_LEASE, PHASE_LABELS, SETTINGS
+from .const import BATTERIES, DOMAIN, FLEET_LEASE, PHASE_LABELS, SETTINGS, live_mode_enabled
 from .energy import timestamp
 from .model import numeric_value
 
@@ -21,15 +21,18 @@ FLEET = "fleet_dispatch"
 COMMAND_LOCK = f"{DOMAIN}_battery_mode_lock"
 
 
-def fleet_offers(hass, profile, snapshot, previews, now):
+def fleet_offers(hass, profile, snapshot, previews, now, *, rehearsal=False):
     """Review transfer readiness without issuing a command."""
     settings = profile.get(SETTINGS, {})
     config = settings.get(FLEET, {})
-    if not config:
+    if not rehearsal and not live_mode_enabled(profile):
+        return None, {mode: {"reason": "Select Live Mode in Configure LAHEMS2 to submit a quarter.", "request_id": None}
+                      for mode in previews}
+    if not config and not rehearsal:
         return None, {mode: {"reason": "Configure Fleet dispatch to submit a quarter.", "request_id": None}
                       for mode in previews}
-    script = _bound_entity(hass, config.get("script"), {"script"})
-    ready = _bound_entity(hass, config.get("ready"), {"binary_sensor"})
+    script = None if rehearsal else _bound_entity(hass, config.get("script"), {"script"})
+    ready = None if rehearsal else _bound_entity(hass, config.get("ready"), {"binary_sensor"})
     state = hass.states.get(ready) if ready else None
     script_state = hass.states.get(script) if script else None
     energy = snapshot["energy"]
@@ -37,9 +40,11 @@ def fleet_offers(hass, profile, snapshot, previews, now):
     controls = battery_controls(hass, profile.get(BATTERIES, []))
     if hass.data.get(FLEET_LEASE, now) > now:
         reason = "A fleet request may still be active. Wait for its expiry."
-    elif not state or state.state != "on":
+    elif not rehearsal and (not state or state.state != "on"):
         reason = "The fleet controller has not confirmed readiness."
-    elif not script_state or script_state.state != "off" or not hass.services.has_service("script", script_state.object_id):
+    elif not rehearsal and (
+        not script_state or script_state.state != "off" or not hass.services.has_service("script", script_state.object_id)
+    ):
         reason = "The fleet dispatch script is unavailable or running."
     elif hass.data.get(PENDING_NOM) or any(
         "nom" in control["modes"] and (control["current"] == "nom" or control["reported_option"] is None)
@@ -111,7 +116,11 @@ async def websocket_fleet_dispatch(hass, connection, msg):
         if len(entries) != 1:
             connection.send_error(msg["id"], "unavailable", "LAHEMS2 is unavailable.")
             return
-        coordinator = entries[0].runtime_data
+        entry = entries[0]
+        if not live_mode_enabled(entry.options or entry.data):
+            connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to submit a quarter.")
+            return
+        coordinator = entry.runtime_data
         script, offers = coordinator.fresh_fleet_offers()
         offer = offers[msg["mode"]]
         request = offer.get("request")

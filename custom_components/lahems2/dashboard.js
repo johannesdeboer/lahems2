@@ -138,10 +138,8 @@ class Lahems2Overview extends HTMLElement {
     header.append(this.menu, element("strong", "LAHEMS2"), this.settings);
     const main = element("main");
     const intro = element("div", undefined, "intro");
-    intro.append(
-      element("h1", "Energy overview"),
-      element("p", "Shadow Mode · Monitoring and planning only", "detail"),
-    );
+    this.operatingMode = element("p", undefined, "detail");
+    intro.append(element("h1", "Energy overview"), this.operatingMode);
     const cards = element("div", undefined, "cards");
     for (const [key, label] of [["flow", "Power now"], ["heat", "Heating"], ["ev", "Electric vehicle"]]) {
       const section = element("section");
@@ -265,6 +263,8 @@ class Lahems2Overview extends HTMLElement {
   renderOverview() {
     const {actual, proposed, energy_balance: balance, data_status: status} = this.sources;
     const power = balance?.attributes ?? {};
+    this.operatingMode.textContent = power.live_mode ? "Live Mode · Battery commands available" :
+      "Shadow Mode · Monitoring and planning only";
     const heat = actual?.attributes ?? {};
     const batteries = Array.isArray(power.batteries) ? power.batteries : [];
     this.cards.flow.replaceChildren(this.metrics([

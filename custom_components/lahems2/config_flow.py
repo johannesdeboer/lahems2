@@ -29,7 +29,11 @@ from .const import (
     HEAT_ROLES,
     HIDE_LEGACY_DASHBOARDS,
     LOVELACE_DASHBOARD_PATH,
+    LIVE,
     MODE,
+    OPERATING_MODE,
+    SHADOW,
+    live_mode_enabled,
     METER_RECOVERY_SECONDS,
     PELLET_NUMBERS,
     PELLET_ROLES,
@@ -495,8 +499,19 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         self._sources = await Sources.load(self._inputs)
         return self.async_show_menu(
             step_id="init",
-            menu_options=["energy_import", "area", "heating_source", "pellet_source", "grid", "phase_meter_device", "backup_meter_device",
+            menu_options=["operating_mode", "energy_import", "area", "heating_source", "pellet_source", "grid", "phase_meter_device", "backup_meter_device",
                           "solar", "ev_source", "batteries", "battery_control", "fleet_dispatch", "shadow_planning", "dashboard"],
+        )
+
+    async def async_step_operating_mode(self, user_input=None):
+        """Save the command permission without applying a device action."""
+        if user_input is not None:
+            self._replace_settings((OPERATING_MODE,), user_input)
+            return self._finish()
+        return self._form(
+            "operating_mode",
+            {vol.Required(OPERATING_MODE): self._choice({SHADOW: MODE, LIVE: "Live Mode"})},
+            {OPERATING_MODE: LIVE if live_mode_enabled(self._previous) else SHADOW},
         )
 
     async def async_step_dashboard(self, user_input=None):

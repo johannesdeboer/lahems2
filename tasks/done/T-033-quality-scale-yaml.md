@@ -4,7 +4,7 @@ title: Add quality_scale.yaml
 executor: codex
 size: S
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/manifest.json]

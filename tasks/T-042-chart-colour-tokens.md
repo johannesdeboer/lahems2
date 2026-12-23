@@ -4,7 +4,7 @@ title: Move chart colours to CSS custom properties
 executor: local
 size: S
 phase: 3
-status: backlog
+status: escalate
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js]
@@ -29,3 +29,9 @@ Token names and values come from docs/specs/ui.md (Phase 3).
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: Escalated because the Phase 3 token names and values are missing from the latest next (66bdadb). Both panels are unchanged. Please provide the UI spec.
+
+```text
+$ git show origin/next:docs/specs/ui.md
+fatal: path 'docs/specs/ui.md' does not exist in 'origin/next'
+```

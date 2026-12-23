@@ -36,6 +36,7 @@ const STYLES = `
   }
   header strong { font-size: 20px; }
   header a { color: inherit; margin-inline-start: auto; }
+  header a:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
   main { max-width: 1320px; margin: auto; padding: clamp(12px, 3vw, 32px); }
   .intro { border-inline-start: 4px solid var(--primary-color, #00796b); padding-inline-start: 16px; margin-bottom: 20px; }
   h1, h2, p { margin: 0; }

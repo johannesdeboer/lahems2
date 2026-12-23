@@ -1,4 +1,8 @@
 homeassistant==2026.11.1
 pytest-homeassistant==2026.11.1
 home-assistant-frontend==20261028.5
-habluetooth==7.1.2  # HA 2026.11.1 pin; 10.x drops recover_adapter, which pytest-homeassistant patches
+# Pinned to homeassistant 2026.11.1 package_constraints.txt; newer releases break pytest-homeassistant's bluetooth fixture.
+bleak==3.0.2
+bluetooth-auto-recovery==1.6.4
+dbus-fast==5.0.22
+habluetooth==7.1.2

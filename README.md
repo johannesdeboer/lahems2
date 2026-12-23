@@ -217,6 +217,38 @@ These are quarter-hour planning limits in Shadow Mode. Live dispatch will
 also need fresh per-phase current and whole-home measurements, verified
 charger and battery mappings, and a stop response when data becomes stale.
 
+## Import the editable LAHEMS2 dashboard
+
+The [dashboard YAML](custom_components/lahems2/lahems2-dashboard.yaml) creates
+four editable tabs in a single Home Assistant dashboard.
+
+1. In **Settings → Dashboards**, add a new dashboard from scratch. Use the
+   title **LAHEMS2**, URL path **lahems2-home**, and enable **Show in sidebar**.
+2. With **Advanced mode** enabled on your Home Assistant profile, open
+   **Settings → Dashboards → Resources** and add `/lahems2-assets/lovelace.js`
+   as a **JavaScript module**. If your resources are configured in YAML, add
+   the module to that resources list instead and reload resources.
+3. Open the new dashboard, enter edit mode, and choose **Raw configuration
+   editor** from the overflow menu. Paste the dashboard YAML and save.
+   The installed integration also serves the template at
+   `/lahems2-assets/lahems2-dashboard.yaml` on your Home Assistant host.
+4. Once all four tabs open, use **Configure LAHEMS2 → Dashboard** to hide the
+   original LAHEMS2 and Home batteries sidebar entries. Their direct links
+   remain available during migration. The separate EcoFlow dashboard can be
+   hidden in Home Assistant once you have copied any layouts you want to keep.
+
+In the visual editor you can move or remove the supplied cards and add your
+own. Edit a LAHEMS2 card's `section` in its YAML configuration to change what
+it displays. The cards discover LAHEMS2 sensors by their role, including after
+entity renames. To choose a specific sensor, set `entity` on a battery card
+or use the relevant keys in `entities` on an overview card: `actual`,
+`proposed`, `energy_balance` and `data_status`. Integration upgrades update
+the template. The imported dashboard and your layout changes stay in
+Home Assistant.
+
+The EcoFlow tab displays configured EcoFlow batteries and reuses the existing
+EcoFlow mode helper, automation and controller forecast when available.
+
 ## Open the LAHEMS2 dashboard
 
 After setting up the integration, select **LAHEMS2** in the Home Assistant

@@ -25,7 +25,9 @@ top-level folder.
 `/lahems2-assets/` and the websocket commands (`lahems2/meter_review`,
 `lahems2/battery_mode`, `lahems2/fleet_dispatch`, `lahems2/fleet_test`,
 `lahems2/subscribe_snapshot`).
-`async_setup_entry` forwards the sensor platform and registers four panels via
+`async_setup_entry` creates the `SnapshotCoordinator`, stores it as
+`entry.runtime_data` (typed `Lahems2ConfigEntry`), loads the battery recorder,
+starts the coordinator, forwards the sensor platform and registers four panels via
 `panel_custom.async_register_panel` (`_PANELS` tuple: path, element name, title,
 icon, file). `module_url` has no `?v=` cache-busting query yet. There is no
 `CONFIG_SCHEMA` (hassfest warns), no `async_remove_entry`, no diagnostics.
@@ -57,8 +59,11 @@ picks the primary or backup P1 meter with recovery delay.
 
 ## Snapshot coordinator and sensors
 
-`sensor.py`. `SnapshotCoordinator(DataUpdateCoordinator[dict])` is created in the
-platform's `async_setup_entry` and stored as `entry.runtime_data`. `start()`
+`coordinator.py`. `SnapshotCoordinator(DataUpdateCoordinator[dict])` and
+`type Lahems2ConfigEntry = ConfigEntry[SnapshotCoordinator]`. The coordinator is
+created in `__init__.py` `async_setup_entry`; `sensor.py` only reads
+`entry.runtime_data` and uses public methods (`battery_names()`,
+`snapshot_payload()`), never `_inputs`. `start()`
 listens to registry events, a timer (60 s, faster with phase meters) and state
 changes of all bound entities. A two-second debouncer rebuilds immediately on
 the first event and coalesces events during the cooldown into one trailing
@@ -70,7 +75,7 @@ Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
 default icons in `icons.json` for translated sensors, and compact
 `extra_state_attributes` with `_unrecorded_attributes`.
 Data status, Actual and P1 meter status use ENUM keys with translated states.
-`PARALLEL_UPDATES` is unset.
+`sensor.py` sets `PARALLEL_UPDATES = 0`.
 Panels find their sensor by the `lahems2_view` attribute. Energy Balance exposes
 measured flows and `tariff_entity_ids` for import and export. Each tariff
 ID comes from the forecast binding when configured, otherwise the price binding.

@@ -4,7 +4,7 @@ title: Move the coordinator to coordinator.py with a typed config entry
 executor: claude
 size: M
 phase: 1
-status: backlog
+status: review
 shape: ship
 depends_on: [T-011, T-014]
 files: [custom_components/lahems2/sensor.py, custom_components/lahems2/__init__.py]
@@ -30,3 +30,4 @@ Pure move plus wiring; no behaviour change. Do it after T-011 and T-014 to avoid
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: moved SnapshotCoordinator to coordinator.py with Lahems2ConfigEntry, created it in __init__.py, set PARALLEL_UPDATES = 0, added battery_names(); repointed test patches to coordinator; 82 tests pass, sensor.py has no _inputs (claude).

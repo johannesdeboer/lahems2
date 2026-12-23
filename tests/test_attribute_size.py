@@ -12,7 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 from custom_components.lahems2.const import BATTERIES, BINDINGS, DOMAIN, SETTINGS
 from custom_components.lahems2.energy import quarter_start_at_or_after
 from custom_components.lahems2.inputs import Inputs
-from custom_components.lahems2.sensor import fleet_offers
+from custom_components.lahems2.coordinator import fleet_offers
 
 GRID = "sensor.grid_power"
 POWER_ATTRS = {"device_class": "power", "unit_of_measurement": "W"}
@@ -61,8 +61,8 @@ async def test_sensor_attributes_and_snapshot_subscription(hass, hass_ws_client)
     })
     entry.add_to_hass(hass)
     with (
-        patch("custom_components.lahems2.sensor.utcnow", return_value=now),
-        patch("custom_components.lahems2.sensor.fleet_offers", wraps=fleet_offers) as offers,
+        patch("custom_components.lahems2.coordinator.utcnow", return_value=now),
+        patch("custom_components.lahems2.coordinator.fleet_offers", wraps=fleet_offers) as offers,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)

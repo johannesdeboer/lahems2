@@ -474,6 +474,13 @@
         "data": {
           "operating_mode": "Mode"
         }
+      },
+      "live_mode_confirm": {
+        "title": "Confirm Live Mode",
+        "description": "In Live Mode, LAHEMS2 may:\n- send the battery modes you request (Pause, NoM, Max charge, Max discharge, Maximise profit) to the mapped battery controllers;\n- hand a reviewed fleet quarter to your fleet dispatch script, which then controls the batteries until the quarter expires.\n\nOnly admins can send these commands. Saving this setting sends no command. Leave the box unchecked to stay in Shadow Mode.",
+        "data": {
+          "confirm": "I understand and want to enable Live Mode"
+        }
       }
     },
     "error": {
@@ -501,7 +508,8 @@
     "abort": {
       "no_control_batteries": "Add a battery under Home batteries first.",
       "control_entity_unavailable": "The controller stopped reporting options. Open Battery controls again when it is available.",
-      "settings_changed": "LAHEMS2 settings changed while this screen was open. Open Configure again to continue."
+      "settings_changed": "LAHEMS2 settings changed while this screen was open. Open Configure again to continue.",
+      "live_mode_not_confirmed": "Live Mode was not confirmed. LAHEMS2 stays in Shadow Mode."
     }
   },
   "selector": {

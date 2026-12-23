@@ -7,6 +7,9 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Switching to Live Mode now asks you to confirm what Live Mode may do; without
+  confirmation LAHEMS2 stays in Shadow Mode. An active fleet lease is saved and
+  keeps blocking manual battery commands after a Home Assistant restart until it expires.
 - Mirror sensors of configured sources become unavailable while their source is
   unavailable, missing, removed or disabled, instead of showing unknown.
 - The README now gives an overview, the roadmap, the development setup and how to

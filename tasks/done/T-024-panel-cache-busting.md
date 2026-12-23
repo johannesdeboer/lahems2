@@ -4,7 +4,7 @@ title: Add cache busting to panel URLs and guard element definitions
 executor: local
 size: S
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/__init__.py, custom_components/lahems2/lovelace.js, custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/meter-panel.js, custom_components/lahems2/fleet-test-panel.js]

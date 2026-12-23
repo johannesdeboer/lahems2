@@ -229,6 +229,12 @@ class P1MeterStatus(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
         return {"source_entity_id": row["entity_id"], "last_reported": row.get("last_reported")}
 
 
+# Input statuses where the source has no state to mirror. "Unknown" stays available.
+MIRROR_UNAVAILABLE = frozenset({
+    "Missing source", "Entity removed", "Entity missing", "Entity disabled", "Unavailable",
+})
+
+
 class ConfiguredInput(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
     """Show a configured source value without taking ownership of its entity."""
 
@@ -244,6 +250,12 @@ class ConfiguredInput(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
         self._attr_unique_id = (
             f"{entry.entry_id}_configured_input_{group}_{key}_{_binding_key(binding)}"
         )
+
+    @property
+    def available(self) -> bool:
+        """Mirror the source: unavailable while it is unavailable or missing."""
+        reading = self.coordinator.data["snapshot"]["roles"][self._label]
+        return super().available and reading["status"] not in MIRROR_UNAVAILABLE
 
     @property
     def native_value(self):

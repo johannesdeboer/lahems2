@@ -1,10 +1,10 @@
 ---
 id: T-005
-title: Phase 0 review: update the roadmap
+title: "Phase 0 review: update the roadmap"
 executor: claude
 size: S
 phase: 0
-status: backlog
+status: done
 shape: scout
 depends_on: [T-001, T-002, T-003, T-004]
 files: [tasks/]

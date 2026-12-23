@@ -4,7 +4,7 @@ title: Make the coverage acceptance command run locally
 executor: claude
 size: S
 phase: 1
-status: backlog
+status: done
 shape: ship
 depends_on: []
 files: [requirements-test.txt, tasks/]
@@ -40,3 +40,4 @@ Also seen: a `.venv` that drifted past Home Assistant's pins (habluetooth 10, bl
 ## Log
 
 - 2026-12-23: created while finishing T-019 (claude).
+- 2026-12-23: closed by the Phase 1 review (T-027): acceptance already met on `next` (pytest-cov pinned in requirements-test.txt by T-020, path-form command runs: 153 passed, total 95%; no coverage task is still open) (claude).

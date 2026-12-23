@@ -4,7 +4,7 @@ title: Raise test coverage of meter_review.py to 95%
 executor: local
 size: S
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/meter_review.py]

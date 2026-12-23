@@ -4,7 +4,7 @@ title: Make mirror sensors unavailable when their source is
 executor: local
 size: S
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/sensor.py]

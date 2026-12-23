@@ -4,7 +4,7 @@ title: Add diagnostics with redaction
 executor: local
 size: S
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/fleet_test.py]

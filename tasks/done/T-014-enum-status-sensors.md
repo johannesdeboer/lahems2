@@ -4,7 +4,7 @@ title: Make status sensors ENUM with translated states
 executor: local
 size: M
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: [T-011]
 files: [custom_components/lahems2/sensor.py, custom_components/lahems2/translations/en.json, tests/test_milestone.py, docs/CONTEXT.md, CHANGELOG.md]

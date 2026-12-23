@@ -21,7 +21,7 @@ class BatteryRecorder:
     def __init__(self, hass, entry, profile):
         self.hass = hass
         self.profile = profile
-        self.store = Store(hass, 1, battery_predictions_store_key(entry.id))
+        self.store = Store(hass, 1, battery_predictions_store_key(entry.entry_id))
         self.predictions = {}
 
     async def async_load(self):

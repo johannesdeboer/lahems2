@@ -31,3 +31,4 @@ Write `tests/test_thermal_history.py`. Read the module and test every branch sho
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
 - 2026-12-23: added tests/test_thermal_history.py (8 tests, made-up Recorder rows, patched get_significant_states and fit); thermal_history.py at 100% line and branch coverage, full suite 90 passed; module unchanged (claude).
+- 2026-12-23: CI failed on every test (habluetooth 10.x lacks recover_adapter used by pytest-homeassistant); pinned bleak, bluetooth-auto-recovery, dbus-fast, habluetooth in requirements-test.txt to HA constraints; fresh venv 90 passed (claude).

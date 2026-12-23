@@ -4,7 +4,7 @@ title: "Phase 1 review: update the roadmap"
 executor: claude
 size: S
 phase: 1
-status: review
+status: done
 shape: scout
 depends_on: [T-010, T-011, T-012, T-013, T-015, T-016, T-017, T-018, T-022]
 files: [tasks/]

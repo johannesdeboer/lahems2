@@ -4,7 +4,7 @@ title: Give every panel control a visible keyboard focus style
 executor: local
 size: S
 phase: 3
-status: backlog
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/meter-panel.js, custom_components/lahems2/fleet-test-panel.js]

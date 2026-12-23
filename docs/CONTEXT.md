@@ -13,8 +13,10 @@ top-level folder.
 - All tests: `python -c "import homeassistant; import pytest; raise SystemExit(pytest.main())"`
   (`import homeassistant` first is required; plain `pytest` fails on an httpx alias).
 - One file or test: append args, e.g. `... pytest.main(['tests/test_model.py', '-q'])`.
-- Coverage: `... pytest.main(['--cov=custom_components.lahems2', '--cov-report=term-missing'])`
-  (needs `pytest-cov`).
+- Coverage: `... pytest.main(['--cov=custom_components', '--cov-report=term-missing'])`
+  (`pytest-cov` is in `requirements-test.txt`). Use the directory: a dotted module such
+  as `--cov=custom_components.lahems2` imports the integration before the HA test
+  plugin starts and crashes in `dbus_fast`.
 - Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
 - hassfest and the HACS check run only in CI (`.github/workflows/validate.yml`).
 - Pinned versions: Home Assistant 2026.11.1, Python 3.14 (`requirements-test.txt`, `hacs.json`).
@@ -107,7 +109,8 @@ config entry diagnostics). Lease and pending flags live in `hass.data` keys
 grid and tariffs, solar, EV, home batteries, operating mode, Energy sources).
 Step ids and field labels are in `translations/en.json` under `config` and
 `options`. Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
-Tests: `tests/test_milestone.py` drives the flows with a real HA test instance.
+Tests: `tests/test_milestone.py` drives the flows with a real HA test instance;
+`tests/test_config_flow.py` covers the error branches (99%) and reuses its helpers.
 
 ## Recorder and history
 

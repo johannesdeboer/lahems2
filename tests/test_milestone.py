@@ -18,6 +18,7 @@ from custom_components.lahems2.const import (
     BACKUP, BATTERIES, BINDINGS, DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH,
     MODE, PRIMARY, RELAY, SETTINGS, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
+from custom_components.lahems2.battery_control import CONTROL, battery_controls
 from custom_components.lahems2.inputs import Inputs
 from custom_components.lahems2.meter_review import reviews
 from custom_components.lahems2.thermal import HEAT_SHIFT, ThermalModel
@@ -125,6 +126,72 @@ async def test_import_dashboard_and_hide_legacy_sidebar_without_overwriting_layo
     payload = await client.receive_json()
     assert payload["success"]
     assert payload["result"] == config
+
+
+async def test_manual_battery_control_uses_configured_helper_and_guard(hass, hass_ws_client, household):
+    helper = "input_select.test_battery_mode"
+    guard = "automation.test_battery_mode"
+    assert await async_setup_component(hass, "input_select", {"input_select": {
+        "test_battery_mode": {"options": ["Pause", "Zero on meter", "Max charge"], "initial": "Pause"},
+    }})
+    hass.states.async_set(guard, "on")
+    inputs = Inputs(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={BATTERIES: [{BINDINGS: {
+        "battery_power": inputs.bind("sensor.battery_power"),
+        "battery_soc": inputs.bind("sensor.battery_state_of_charge"),
+    }}]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    manager = hass.config_entries.options
+    result = await choose(manager, entry, "battery_control")
+    result = await submit(manager, result, "battery_control", {"battery_slot": "0"})
+    result = await submit(manager, result, "battery_controller", {"enabled": True, "entity": helper})
+    assert result["errors"] == {"guard": "control_guard_required"}
+    result = await submit(manager, result, "battery_controller", {"enabled": True, "entity": helper, "guard": guard})
+    result = await submit(manager, result, "battery_control_modes", {"pause": "Pause", "nom": "Zero on meter"})
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert hass.states.get(helper).state == "Pause"
+    assert entry.options[BATTERIES][0][CONTROL]["modes"] == {"pause": "Pause", "nom": "Zero on meter"}
+    battery_id = battery_controls(hass, entry.options[BATTERIES])[0]["id"]
+    client = await hass_ws_client(hass)
+    command = {"type": "lahems2/battery_mode", "battery": battery_id}
+
+    await client.send_json({**command, "id": 1, "mode": "max_buy"})
+    assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
+    await client.send_json({**command, "id": 2, "mode": "nom"})
+    assert (await client.receive_json())["result"] == {"reported": True, "option": "Zero on meter", "helper": True}
+    await hass.async_block_till_done()
+    energy = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
+    assert hass.states.get(energy).attributes["battery_controls"][0]["current"] == "nom"
+
+    hass.states.async_set(guard, "off")
+    await client.send_json({**command, "id": 3, "mode": "pause"})
+    assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
+    assert hass.states.get(helper).state == "Zero on meter"
+
+
+async def test_manual_nom_blocks_another_controller_and_shared_select(hass):
+    hass.states.async_set("select.battery_a", "idle", {"options": ["idle", "meter"]})
+    hass.states.async_set("select.battery_b", "meter", {"options": ["idle", "meter"]})
+
+    def select_option(call):
+        raise AssertionError("Inspecting capabilities must not call a service")
+
+    hass.services.async_register("select", "select_option", select_option)
+    batteries = [
+        {BINDINGS: {"battery_power": {"entity_id": f"sensor.battery_{suffix}_power"}},
+         CONTROL: {"enabled": True, "entity": {"entity_id": f"select.battery_{suffix}"},
+                   "modes": {"pause": "idle", "nom": "meter"}}}
+        for suffix in ("a", "b")
+    ]
+    first, second = battery_controls(hass, batteries)
+    assert first["modes"]["nom"]["reason"]
+    assert first["modes"]["pause"]["reason"] is None
+    assert second["current"] == "nom"
+    batteries[1][CONTROL]["entity"] = batteries[0][CONTROL]["entity"]
+    assert all(control["modes"]["pause"]["reason"] for control in battery_controls(hass, batteries))
 
 
 async def finish_meter_review(manager, result, action, *, override=False):

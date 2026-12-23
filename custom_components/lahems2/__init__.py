@@ -9,6 +9,7 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.typing import ConfigType
 
+from .battery_control import websocket_battery_mode
 from .const import HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH, SETTINGS
 from .meter_review import PANEL_PATH, websocket_meter_review
 
@@ -31,6 +32,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
         for filename in (*_DASHBOARD_ASSETS, *(panel[-1] for panel in _PANELS))
     ])
     websocket_api.async_register_command(hass, websocket_meter_review)
+    websocket_api.async_register_command(hass, websocket_battery_mode)
     return True
 
 

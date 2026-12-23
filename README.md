@@ -169,6 +169,37 @@ joint LAHEMS2 plan. The limits and restart settings open their Home Assistant
 entity dialogs. The mode buttons invoke the existing EcoFlow automation. The LAHEMS2
 strategy buttons select a preview and do not send battery setpoints.
 
+### Manual controls for individual batteries
+
+Open **Configure LAHEMS2 → Battery controls**. Choose a battery, enable
+manual control, and select its Home Assistant mode entity. Map the exact
+controller options you want to expose as **Pause**, **NoM**, **Max charge**,
+**Max discharge**, or **Maximise profit**. Leave unavailable modes blank.
+Each controller entity belongs to one battery. Saving this configuration
+does not send a command.
+
+For Sessy, use the battery's **Power Strategy** select entity. LAHEMS2
+suggests it when the measured power sensor belongs to the same Sessy device.
+Only map strategies offered by the controller. If maximum charge or
+discharge requires changing the separate Sessy Power Setpoint, leave those
+mappings blank. For an existing EcoFlow setup, select
+`input_select.ecoflow_stream_mode` and pair it with the automation that
+applies that helper to the battery. Other Home Assistant controllers can
+use a native select or their own input select with an application automation.
+
+The mapped modes appear on the corresponding battery card. Administrators
+can send one manual request at a time. LAHEMS2 displays the mode the
+controller reports. An input select reports the requested helper value,
+and measured power remains visible alongside it. NoM is blocked if a
+different mapped controller is already in NoM or its current mode cannot
+be verified. Keep other battery-writing automations under the selected
+controller's ownership.
+
+Shadow Mode simulations and automated dispatch remain independent of
+these manual mode requests. The scheduler does not use this interface to
+set battery power. Existing EcoFlow mode controls stay available until
+you configure its shared controls.
+
 ### Battery coordination and forecast accuracy
 
 Open **Home batteries → Coordination** to compare joint battery setpoints for

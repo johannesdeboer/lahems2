@@ -140,6 +140,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.strategy = "trading";
     this.nomTolerance = 50;
     this.history = new Map();
+    this.modeRequests = new Map();
     const styles = element("style", `
       :host {
         display: block; height: 100%; overflow: auto;
@@ -191,6 +192,9 @@ class Lahems2BatteryPanel extends HTMLElement {
       .gauge span { display: block; height: 100%; background: var(--ink); border-radius: inherit; }
       .gauge i { position: absolute; top: -2px; height: 11px; border-inline-start: 2px solid var(--primary-text-color); }
       .reserve { display: block; margin-top: 5px; font-size: 11px; }
+      .manual-control { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 10px; }
+      .manual-control .group { margin-top: 6px; }
+      .manual-control button { font-size: 12px; }
       .chart-card { margin: 14px 0; }
       .chart-header { justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
       .chart-header p { margin-top: 3px; }
@@ -360,7 +364,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       hass.states[this.balanceId] ??
       Object.values(hass.states).find(entity => entity.attributes.lahems2_view === "energy_balance");
     this.balanceId = balance?.entity_id;
-    const watched = [balance, ...[ECO_MODE, ECO_AUTOMATION, ECO_FORECAST, ECO_SOC, ECO_POWER, ECO_STATUS, PRICES,
+    const watched = [balance, hass.user?.is_admin, ...[ECO_MODE, ECO_AUTOMATION, ECO_FORECAST, ECO_SOC, ECO_POWER, ECO_STATUS, PRICES,
       SELL_PRICES, ...ECO_DETAILS.map(([, id]) => id)]
       .map(id => hass.states[id])];
     if (watched.some((state, index) => state !== this.watched?.[index]) || !this.watched) {
@@ -415,7 +419,8 @@ class Lahems2BatteryPanel extends HTMLElement {
       const device = hass.devices?.[hass.entities?.[id]?.device_id];
       const eco = [id, battery.power_entity_id, battery.controller, battery.name, device?.manufacturer]
         .some(value => /ecoflow/i.test(value ?? ""));
-      return {...battery, index, eco, name: battery.name ?? device?.name_by_user ?? device?.name ??
+      const control = data.battery_controls?.[index];
+      return {...battery, index, eco, control, name: battery.name ?? device?.name_by_user ?? device?.name ??
         (eco ? "EcoFlow" : battery.controller || `Battery ${index + 1}`), color: PALETTE[index % PALETTE.length]};
     });
     if (states[ECO_MODE] && states[ECO_SOC] && !devices.some(device => device.eco)) {
@@ -483,10 +488,14 @@ class Lahems2BatteryPanel extends HTMLElement {
       if (reserve != null || level == null) {
         card.append(element("small", level == null ? "Charge level unavailable" : `Reserve ${format.format(reserve)}%`, "reserve"));
       }
+      if (device.control?.configured && this.dashboardSection !== "grid") {
+        card.append(this.renderManualControls(device));
+      }
       return card;
     }));
     if (!this.dashboardSection || this.dashboardSection === "ecoflow") {
-      this.renderControls(states, this.scope === "all" || visible.some(device => device.eco), format);
+      this.renderControls(states, this.scope === "all" || visible.some(device => device.eco),
+        !fleet.some(device => device.eco && device.control?.configured), format);
     } else {
       this.controls.hidden = true;
     }
@@ -496,6 +505,46 @@ class Lahems2BatteryPanel extends HTMLElement {
       this.phaseMeters.hidden = true;
     }
     if (!this.chart.hidden) this.renderChart(visible, fleet, data, states, Date.now(), clock, format);
+  }
+
+  renderManualControls(device) {
+    const control = device.control;
+    const wrapper = element("div", null, "manual-control");
+    const reported = control.reported_option ? `Controller option: ${control.reported_option}` : null;
+    wrapper.append(element("p", [reported, control.reason].filter(Boolean).join(" · ") || "Manual control", "muted"));
+    const group = element("div", null, "group");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", `Manual modes for ${device.name}`);
+    const request = this.modeRequests.get(control.id);
+    for (const [mode, spec] of Object.entries(control.modes)) {
+      const button = this.button(spec.label, control.current === mode, () => this.requestMode(control.id, mode));
+      button.dataset.mode = mode;
+      button.disabled = !this._hass.user?.is_admin || Boolean(spec.reason) || Boolean(request?.pending);
+      button.title = spec.reason || (!this._hass.user?.is_admin ? "Administrator access required" : spec.option);
+      group.append(button);
+    }
+    if (group.childElementCount) wrapper.append(group);
+    if (request) {
+      const result = element("p", request.message, "muted control-notes");
+      result.setAttribute("role", "status");
+      wrapper.append(result);
+    }
+    return wrapper;
+  }
+
+  async requestMode(battery, mode) {
+    if (this.modeRequests.get(battery)?.pending) return;
+    this.modeRequests.set(battery, {pending: true, message: "Sending mode request…"});
+    this.render();
+    try {
+      const result = await this._hass.callWS({type: "lahems2/battery_mode", battery, mode});
+      const message = result.helper ? "Mode requested through the Home Assistant helper." :
+        result.reported ? `Controller reports ${result.option}.` : "Mode requested. Waiting for the controller to report it.";
+      this.modeRequests.set(battery, {message});
+    } catch (error) {
+      this.modeRequests.set(battery, {message: error.message || "Mode request failed."});
+    }
+    if (this.isConnected) this.render();
   }
 
   renderGrid(data, hass, locale, format) {
@@ -552,14 +601,14 @@ class Lahems2BatteryPanel extends HTMLElement {
     }
   }
 
-  renderControls(states, show, format) {
+  renderControls(states, show, allowLegacyModes, format) {
     const state = states[ECO_MODE];
     this.controls.hidden = !show || !state?.attributes.options?.length;
     if (this.controls.hidden) return;
     const row = element("div", null, "group");
     const status = element("p", states[ECO_AUTOMATION]?.state === "on" ? "" : "EcoFlow mode automation is off.", "muted");
     status.setAttribute("role", "status");
-    for (const option of state.attributes.options) {
+    for (const option of allowLegacyModes ? state.attributes.options : []) {
       const button = this.button(option, option === state.state, async () => {
         try {
           await this._hass.callService("input_select", "select_option", {entity_id: ECO_MODE, option});
@@ -585,7 +634,8 @@ class Lahems2BatteryPanel extends HTMLElement {
       const value = currentPrice(states[id]);
       return value == null ? [] : [`${name} ${format.format(value)} ct/kWh`];
     });
-    this.controls.replaceChildren(element("h2", "EcoFlow controls"), row, status);
+    this.controls.replaceChildren(element("h2", allowLegacyModes ? "EcoFlow controls" : "EcoFlow"));
+    if (allowLegacyModes) this.controls.append(row, status);
     if (prices.length) this.controls.append(element("p", prices.join(" · "), "muted control-notes"));
     if (fields.childElementCount) {
       const settings = element("details", null, "settings-list");

@@ -4,7 +4,7 @@ title: Clear the hassfest CONFIG_SCHEMA warning
 executor: local-llearner
 size: S
 phase: 0
-status: ready
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/__init__.py]
@@ -31,3 +31,4 @@ Add `import homeassistant.helpers.config_validation as cv` and `CONFIG_SCHEMA = 
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: escalated (no-op run); CONFIG_SCHEMA was already added in c965832 on next. Verified tests pass (147 passed); closed (claude).

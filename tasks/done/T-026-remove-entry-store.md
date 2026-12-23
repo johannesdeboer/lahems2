@@ -4,7 +4,7 @@ title: Delete the battery predictions file when LAHEMS2 is removed
 executor: local
 size: S
 phase: 1
-status: backlog
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/__init__.py, custom_components/lahems2/battery_recorder.py]

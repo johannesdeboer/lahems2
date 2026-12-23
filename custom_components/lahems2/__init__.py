@@ -12,6 +12,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.typing import ConfigType
 
 from .battery_control import websocket_battery_mode
+from .battery_recorder import battery_predictions_store_key
 from .const import DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH, SETTINGS
 from .fleet_dispatch import websocket_fleet_dispatch
 from .fleet_test import PANEL_PATH as FLEET_TEST_PATH, websocket_fleet_test
@@ -74,3 +75,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     for path, _, _, _, _ in _PANELS:
         frontend.async_remove_panel(hass, path)
     return True
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Remove the battery predictions file when LAHEMS2 is removed."""
+    from homeassistant.helpers.storage import Store
+    
+    store = Store(hass, 1, battery_predictions_store_key(entry.entry_id))
+    await store.async_remove()

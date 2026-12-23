@@ -4,7 +4,7 @@ title: Clear the hassfest CONFIG_SCHEMA warning
 executor: local-llearner
 size: S
 phase: 0
-status: ready
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/__init__.py]

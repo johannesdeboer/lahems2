@@ -13,6 +13,7 @@ from homeassistant.components import frontend
 from homeassistant.components.sensor import SensorDeviceClass
 from homeassistant.core import SupportsResponse, callback
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
@@ -1223,3 +1224,40 @@ async def test_energy_balance_exposes_configured_tariff_ids(hass, household, bin
 
     entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
     assert hass.states.get(entity_id).attributes["tariff_entity_ids"] == expected
+
+
+@pytest.mark.parametrize("mode", [LIVE, SHADOW])
+async def test_snapshot_repairs(hass, household, mode):
+    """Report and clear problems independently without changing mode."""
+    inputs = Inputs(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        SETTINGS: {OPERATING_MODE: mode},
+        BINDINGS: {PRIMARY: inputs.bind(UNASSIGNED), "grid_meter": inputs.bind(GRID)},
+    })
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    registry = ir.async_get(hass)
+
+    def issue(key):
+        return registry.async_get_issue(DOMAIN, f"{key}_{entry.entry_id}")
+
+    assert issue("missing_recorder")
+    with patch.object(hass.config, "components", hass.config.components | {"recorder"}):
+        entry.runtime_data._update_repairs(entry.runtime_data.data["snapshot"]["roles"])
+        assert issue("missing_recorder") is None
+
+    with patch("custom_components.lahems2.inputs.utcnow", return_value=datetime.now(UTC) + timedelta(days=1)):
+        entry.runtime_data._refresh()
+        assert bool(issue("stale_live_inputs")) == (mode == LIVE)
+    entry.runtime_data._refresh()
+    assert issue("stale_live_inputs") is None
+
+    hass.states.async_remove(GRID)
+    await hass.async_block_till_done()
+    assert issue("removed_entities").translation_placeholders == {"entities": GRID}
+    hass.states.async_set(GRID, "240", {"device_class": "power", "unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert issue("removed_entities") is None
+    assert entry.data[SETTINGS][OPERATING_MODE] == mode
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert issue("missing_recorder") is None

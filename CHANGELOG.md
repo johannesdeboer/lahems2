@@ -7,6 +7,8 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Home Assistant Repairs reports stale required Live Mode inputs, missing Recorder and removed input entities.
+
 - Panels load with the integration version in their URL, so the browser shows
   the new panels after an update instead of a cached old copy.
 - Switching to Live Mode now asks you to confirm what Live Mode may do; without

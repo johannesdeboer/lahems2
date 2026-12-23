@@ -4,7 +4,7 @@ title: Add repair issues for stale Live Mode inputs and removed entities
 executor: claude
 size: M
 phase: 2
-status: ready
+status: done
 shape: ship
 depends_on: [T-031]
 files: [custom_components/lahems2/coordinator.py, custom_components/lahems2/__init__.py, custom_components/lahems2/translations/en.json, tests/, docs/CONTEXT.md, CHANGELOG.md]
@@ -32,3 +32,4 @@ The snapshot and stale-input logic moved to coordinator.py in T-023; raise and c
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
 - 2026-12-23: Phase 1 review (T-027): ready after T-031. Pointed it at coordinator.py (sensor.py no longer builds the snapshot) and dropped the wait for a discovery design that has no task (claude).
+- 2026-12-23: Added reporting and recovery for stale required Live Mode inputs, missing Recorder and missing or removed bindings. All 155 tests passed (codex).

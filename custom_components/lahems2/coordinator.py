@@ -7,6 +7,7 @@ from datetime import timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
@@ -19,14 +20,14 @@ from .battery_recorder import BatteryRecorder
 from .battery_review import RECORDER_SETTLE
 from .const import (
     AREA, BACKUP_METER_ROLES, BATTERIES, BINDINGS, FRESHNESS_DEFAULTS, PHASE_METER_MAX_AGE, PHASE_METER_ROLES,
-    FLEET_LEASE, RELAY, ROLES, SETTINGS,
+    DOMAIN, FLEET_LEASE, RELAY, ROLES, SETTINGS, live_mode_enabled,
 )
 from .demand_history import async_demand_profiles, project
 from .energy import quarter_start_at_or_after, timestamp, watts
 from .fleet_dispatch import FLEET, fleet_offers
 from .fleet_test import fleet_test_report
 from .forecast_sources import hourly_outdoor_temperature, hourly_solar_power
-from .inputs import Inputs
+from .inputs import Inputs, input_bindings
 from .model import numeric_value
 from .planning import propose
 from .shadow_plan import compare_strategies
@@ -82,6 +83,7 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         )
         self._entry.async_on_unload(self._refresh_debouncer.async_shutdown)
         self._entry.async_on_unload(self._unwatch)
+        self._entry.async_on_unload(self._clear_repairs)
         self._refresh()
 
     @callback
@@ -95,8 +97,42 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
         self._refresh_debouncer.async_schedule_call()
 
     @callback
+    def _clear_repairs(self) -> None:
+        for key in ("stale_live_inputs", "missing_recorder", "removed_entities"):
+            ir.async_delete_issue(self.hass, DOMAIN, f"{key}_{self._entry.entry_id}")
+
+    def _update_repairs(self, readings: dict) -> None:
+        """Report snapshot problems without changing the operating mode."""
+        stale = []
+        removed = set()
+        for _, label, role, binding, _ in input_bindings(self.profile):
+            if not binding:
+                continue
+            reading = readings[label]
+            if reading["status"] in {"Entity removed", "Entity missing"}:
+                removed.add(reading["entity_id"])
+            elif role.required and reading["status"] == "Stale reading":
+                stale.append(label)
+
+        for key, active, placeholders in (
+            ("stale_live_inputs", live_mode_enabled(self.profile) and stale, {"inputs": ", ".join(stale)}),
+            ("missing_recorder", "recorder" not in self.hass.config.components, None),
+            ("removed_entities", removed, {"entities": ", ".join(sorted(removed))}),
+        ):
+            issue_id = f"{key}_{self._entry.entry_id}"
+            if active:
+                ir.async_create_issue(
+                    self.hass, DOMAIN, issue_id, config_entry_id=self._entry.entry_id,
+                    is_fixable=False, severity=ir.IssueSeverity.WARNING,
+                    translation_key=key, translation_placeholders=placeholders,
+                )
+            else:
+                ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+
+    @callback
     def _refresh(self) -> None:
         snapshot = self._inputs.snapshot(self.profile)
+        self._update_repairs(snapshot["roles"])
         controls = battery_controls(self.hass, self.profile.get(BATTERIES, []))
         snapshot["energy"]["battery_controls"] = controls
         entity_ids = {

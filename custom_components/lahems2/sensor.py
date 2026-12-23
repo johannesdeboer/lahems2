@@ -647,6 +647,12 @@ class ConfiguredInput(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
         )
 
     @property
+    def available(self):
+        """Return if the sensor is available."""
+        reading = self.coordinator.data["snapshot"]["roles"][self._label]
+        return super().available and reading["status"] not in ("unavailable", "unknown")
+
+    @property
     def native_value(self):
         reading = self.coordinator.data["snapshot"]["roles"][self._label]["reading"]
         return numeric_value(reading) if self._numeric else reading

@@ -74,6 +74,9 @@ changes of all bound entities. A two-second debouncer rebuilds immediately on
 the first event and coalesces events during the cooldown into one trailing
 refresh. Background tasks fill caches for plan,
 thermal fit, solar, weather, demand and battery review.
+Each refresh updates entry-specific Repairs for missing Recorder, removed or
+missing bound entities and (in Live Mode) stale required readings. Repairs clear
+on recovery or unload and never change the operating mode.
 Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
 `WoodStove`, `P1MeterStatus`, `ConfiguredInput` (mirror per input). They use
 `has_entity_name`, `translation_key` (see `translations/en.json` → `entity.sensor`),

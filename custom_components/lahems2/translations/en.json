@@ -1,4 +1,18 @@
 {
+  "issues": {
+    "stale_live_inputs": {
+      "title": "Live Mode has stale inputs",
+      "description": "These required inputs have stopped reporting fresh values: {inputs}. Check their sensors before sending commands."
+    },
+    "missing_recorder": {
+      "title": "Recorder is missing",
+      "description": "Enable the Recorder integration and restart Home Assistant to restore history for demand and thermal estimates."
+    },
+    "removed_entities": {
+      "title": "Configured entities are missing",
+      "description": "Home Assistant cannot find {entities}. Open [LAHEMS2](/config/integrations/integration/lahems2) and select Configure to replace or remove these bindings."
+    }
+  },
   "config": {
     "step": {
       "area": {

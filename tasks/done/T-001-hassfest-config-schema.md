@@ -31,3 +31,4 @@ Add `import homeassistant.helpers.config_validation as cv` and `CONFIG_SCHEMA = 
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: escalated (no-op run); CONFIG_SCHEMA was already added in c965832 on next. Verified tests pass (147 passed); closed (claude).

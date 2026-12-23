@@ -7,6 +7,8 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Mirror sensors of configured sources become unavailable while their source is
+  unavailable, missing, removed or disabled, instead of showing unknown.
 - The README now gives an overview, the roadmap, the development setup and how to
   contribute. Step-by-step instructions moved to `docs/USER-GUIDE.md`.
 - Data status, Actual and P1 meter status show translated labels. Update any

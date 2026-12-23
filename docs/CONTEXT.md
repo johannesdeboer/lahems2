@@ -97,7 +97,10 @@ hand one reviewed quarter, with an expiring lease and SHA-256 request id, to the
 user's controller script. `fleet_test.py`: read-only `fleet_test_report` for the
 commissioning panel, also used per mode by `diagnostics.py` (redacted
 config entry diagnostics). Lease and pending flags live in `hass.data` keys
-`lahems2_fleet_lease`, `lahems2_pending_nom`.
+`lahems2_fleet_lease`, `lahems2_pending_nom`; the lease is also saved in a
+`Store` (`lahems2.<entry_id>.fleet_lease`) and restored by both commands, so it
+survives a restart. The options step `operating_mode` goes through
+`live_mode_confirm` before Live Mode is saved; unconfirmed, it aborts in Shadow Mode.
 
 ## Config flow
 

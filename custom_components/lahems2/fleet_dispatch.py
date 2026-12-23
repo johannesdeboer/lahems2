@@ -11,7 +11,9 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.dt import utcnow
 
-from .battery_control import PENDING_NOM, _bound_entity, battery_controls
+from .battery_control import (
+    PENDING_NOM, _bound_entity, async_clear_lease, async_restore_lease, async_save_lease, battery_controls,
+)
 from .battery_coordination import FLEET_MODES, GRID_LIMITS, transition_exceeds_limits
 from .const import BATTERIES, DOMAIN, FLEET_LEASE, PHASE_LABELS, SETTINGS, live_mode_enabled
 from .energy import timestamp
@@ -120,6 +122,7 @@ async def websocket_fleet_dispatch(hass, connection, msg):
         if not live_mode_enabled(entry.options or entry.data):
             connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to submit a quarter.")
             return
+        await async_restore_lease(hass, entry)
         coordinator = entry.runtime_data
         script, offers = coordinator.fresh_fleet_offers()
         offer = offers[msg["mode"]]
@@ -127,8 +130,7 @@ async def websocket_fleet_dispatch(hass, connection, msg):
         if not request or offer["request_id"] != msg["request_id"] or timestamp(request["start"]) <= utcnow():
             connection.send_error(msg["id"], "plan_changed", offer["reason"] or "Review the updated quarter.")
             return
-        expires = timestamp(request["expires_at"])
-        hass.data[FLEET_LEASE] = expires
+        await async_save_lease(hass, entry, timestamp(request["expires_at"]))
         try:
             async with asyncio.timeout(8):
                 response = await hass.services.async_call(
@@ -143,7 +145,7 @@ async def websocket_fleet_dispatch(hass, connection, msg):
                 connection.send_result(msg["id"], {"expires_at": request["expires_at"]})
                 return
             if response.get("accepted") is False:
-                hass.data.pop(FLEET_LEASE, None)
+                await async_clear_lease(hass, entry)
                 connection.send_error(msg["id"], "rejected", "The fleet controller rejected this quarter.")
                 return
         connection.send_error(msg["id"], "unconfirmed", "The fleet controller did not acknowledge this request.")

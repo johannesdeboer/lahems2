@@ -9,9 +9,11 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 from homeassistant.util.dt import utcnow
 
 from .const import BATTERIES, BINDINGS, DOMAIN, FLEET_LEASE, live_mode_enabled
+from .energy import timestamp
 
 CONTROL = "control"
 MODES = {
@@ -33,6 +35,28 @@ def _bound_entity(hass, binding, domains):
         return None
     entity_id = entry.entity_id if entry else binding["entity_id"]
     return entity_id if entity_id.partition(".")[0] in domains else None
+
+
+def _lease_store(hass, entry):
+    return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.fleet_lease")
+
+
+async def async_restore_lease(hass, entry):
+    """Reload a fleet lease saved before a restart so it keeps blocking commands."""
+    if FLEET_LEASE not in hass.data and (data := await _lease_store(hass, entry).async_load()):
+        if lease := timestamp(data.get("expires_at")):
+            hass.data[FLEET_LEASE] = lease
+
+
+async def async_save_lease(hass, entry, expires):
+    """Hold the lease in memory and on disk before the controller is called."""
+    hass.data[FLEET_LEASE] = expires
+    await _lease_store(hass, entry).async_save({"expires_at": expires.isoformat()})
+
+
+async def async_clear_lease(hass, entry):
+    hass.data.pop(FLEET_LEASE, None)
+    await _lease_store(hass, entry).async_remove()
 
 
 def mode_options(state):
@@ -115,12 +139,14 @@ async def websocket_battery_mode(hass, connection, msg):
         connection.send_error(msg["id"], "busy", "Another battery mode request is in progress.")
         return
     async with lock:
+        entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
+                   if entry.state is ConfigEntryState.LOADED]
+        if len(entries) == 1:
+            await async_restore_lease(hass, entries[0])
         now = utcnow()
         if hass.data.get(FLEET_LEASE, now) > now:
             connection.send_error(msg["id"], "busy", "A fleet request may still be active.")
             return
-        entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
-                   if entry.state is ConfigEntryState.LOADED]
         profile = (entries[0].options or entries[0].data) if len(entries) == 1 else {}
         if not live_mode_enabled(profile):
             connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to send commands.")

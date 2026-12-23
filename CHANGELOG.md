@@ -7,6 +7,9 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Switching to Live Mode now asks you to confirm what Live Mode may do; without
+  confirmation LAHEMS2 stays in Shadow Mode. An active fleet lease is saved and
+  keeps blocking manual battery commands after a Home Assistant restart until it expires.
 - The README now gives an overview, the roadmap, the development setup and how to
   contribute. Step-by-step instructions moved to `docs/USER-GUIDE.md`.
 - Data status, Actual and P1 meter status show translated labels. Update any

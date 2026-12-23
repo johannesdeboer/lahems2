@@ -4,7 +4,7 @@ title: Pin CI actions to commit SHAs and add Dependabot
 executor: local-llearner
 size: S
 phase: 0
-status: ready
+status: review
 shape: ship
 depends_on: []
 files: [.github/workflows/validate.yml, .github/workflows/release.yml]
@@ -31,3 +31,4 @@ Get SHAs with `git ls-remote https://github.com/<owner>/<repo> <ref>`, e.g. `ref
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: pinned all third-party actions to commit SHAs (tag/branch in a comment), filled in the empty .github/dependabot.yml (github-actions, weekly, target next); acceptance grep prints nothing, full test suite passes (claude).

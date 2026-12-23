@@ -91,5 +91,6 @@ ids (`sensor.grid_power`, `climate.heat_pump`).
 
 - Commit message: `T-0xx: <what changed>` (imperative, under 72 characters).
 - PR title: `T-0xx: <task title>`; base `next`; fill in `.github/pull_request_template.md`.
-- One task per PR. Do not include unrelated fixes; write a new task file instead
-  (`tasks/TEMPLATE.md`, next free id, `status: backlog`).
+- One task per PR. Do not include unrelated fixes; describe them under "Follow-up" in the
+  PR description instead. Do not add a task file unless your task asks for one: agents
+  working at the same time pick the same free id, and that breaks `next`.

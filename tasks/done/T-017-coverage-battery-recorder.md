@@ -4,7 +4,7 @@ title: Raise test coverage of battery_recorder.py to 95%
 executor: local
 size: S
 phase: 1
-status: backlog
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/battery_recorder.py]
@@ -30,3 +30,4 @@ Write `tests/test_battery_recorder.py`. Read the module and test every branch sh
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: claude: local left an empty test file. Wrote tests/test_battery_recorder.py (Store load/save, prune, sources, compare with mocked Recorder); battery_recorder.py at 100%, full suite 87 passed. The `--cov` command fails before collection in this venv (dbus_fast import error, see T-044), so coverage was measured by starting coverage from a pytest plugin.

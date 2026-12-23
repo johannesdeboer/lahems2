@@ -4,7 +4,7 @@ title: Raise test coverage of thermal_history.py to 95%
 executor: local
 size: S
 phase: 1
-status: backlog
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/thermal_history.py]
@@ -30,3 +30,4 @@ Write `tests/test_thermal_history.py`. Read the module and test every branch sho
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: added tests/test_thermal_history.py (8 tests, made-up Recorder rows, patched get_significant_states and fit); thermal_history.py at 100% line and branch coverage, full suite 90 passed; module unchanged (claude).

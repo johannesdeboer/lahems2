@@ -4,7 +4,7 @@ title: Translate panel text through hass.localize
 executor: claude
 size: M
 phase: 3
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/translations/en.json]

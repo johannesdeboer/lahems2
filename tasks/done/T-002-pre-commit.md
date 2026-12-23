@@ -4,7 +4,7 @@ title: Add pre-commit with ruff, codespell and prettier checks
 executor: local-llearner
 size: S
 phase: 0
-status: ready
+status: review
 shape: ship
 depends_on: []
 files: [pyproject.toml, .github/workflows/validate.yml]
@@ -35,3 +35,4 @@ pre-commit run --all-files
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: added `.pre-commit-config.yaml` (pre-commit-hooks v6.0.0, ruff-pre-commit v0.17.8, codespell v2.4.3, mirrors-prettier v3.10.3), ruff and codespell settings in `pyproject.toml`, and a `pre-commit` CI job; `pre-commit run --all-files` passes, 136 tests pass. Excluded, not edited: trailing-whitespace `custom_components/lahems2/__init__.py`, `tests/test_remove_entry.py`, `docs/*.patch`; prettier `docs/ARCHITECTURE.md`, `docs/RELEASING.md`, `docs/USER-GUIDE.md`, `docs/energy-planning-roadmap.md`, `.github/workflows/release.yml`. codespell ignores `hass`, `fase`, `derails`. Prettier entry overridden to `--check` (the hook writes by default). Changed `'3.14'` to `"3.14"` in `validate.yml` (a file this task edits) instead of excluding it. (claude)

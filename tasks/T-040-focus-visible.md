@@ -31,3 +31,4 @@ Copy the style the batteries panel uses (outline with `var(--primary-color)`, 2p
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: PR #52 merged; still missing in dashboard.js: a :focus-visible outline for the strategy buttons and both selects (only the header link and chart have one). meter-panel.js and fleet-test-panel.js are complete.

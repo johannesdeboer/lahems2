@@ -4,7 +4,7 @@ title: Move entity icons to icons.json
 executor: local
 size: S
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/sensor.py]

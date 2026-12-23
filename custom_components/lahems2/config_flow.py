@@ -510,6 +510,8 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
     async def async_step_operating_mode(self, user_input=None):
         """Save the command permission without applying a device action."""
         if user_input is not None:
+            if user_input[OPERATING_MODE] == LIVE and not live_mode_enabled(self._previous):
+                return await self.async_step_live_mode_confirm()
             self._replace_settings((OPERATING_MODE,), user_input)
             return self._finish()
         return self._form(
@@ -517,6 +519,15 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
             {vol.Required(OPERATING_MODE): self._choice({SHADOW: MODE, LIVE: "Live Mode"})},
             {OPERATING_MODE: LIVE if live_mode_enabled(self._previous) else SHADOW},
         )
+
+    async def async_step_live_mode_confirm(self, user_input=None):
+        """Enable Live Mode only after an explicit confirmation; otherwise keep Shadow Mode."""
+        if user_input is not None:
+            if not user_input["confirm"]:
+                return self.async_abort(reason="live_mode_not_confirmed")
+            self._replace_settings((OPERATING_MODE,), {OPERATING_MODE: LIVE})
+            return self._finish()
+        return self._form("live_mode_confirm", {vol.Required("confirm", default=False): selector.BooleanSelector()})
 
     async def async_step_dashboard(self, user_input=None):
         """Switch sidebar entries after importing the editable dashboard."""

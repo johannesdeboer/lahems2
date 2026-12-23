@@ -4,7 +4,7 @@ title: Stop rebroadcasting large sensor attributes on every input change
 executor: claude
 size: M
 phase: 1
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/sensor.py, custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/__init__.py]

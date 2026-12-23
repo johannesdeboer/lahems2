@@ -184,6 +184,7 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
 
     result = await choose(manager, entry, "operating_mode")
     result = await submit(manager, result, "operating_mode", {OPERATING_MODE: LIVE})
+    result = await submit(manager, result, "live_mode_confirm", {"confirm": True})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert hass.states.get(helper).state == "Pause"
@@ -298,6 +299,7 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
     manager = hass.config_entries.options
     result = await choose(manager, entry, "operating_mode")
     result = await submit(manager, result, "operating_mode", {OPERATING_MODE: LIVE})
+    result = await submit(manager, result, "live_mode_confirm", {"confirm": True})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert not calls

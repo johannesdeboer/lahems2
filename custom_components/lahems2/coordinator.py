@@ -20,7 +20,7 @@ from .battery_recorder import BatteryRecorder
 from .battery_review import RECORDER_SETTLE
 from .const import (
     AREA, BACKUP_METER_ROLES, BATTERIES, BINDINGS, FRESHNESS_DEFAULTS, PHASE_METER_MAX_AGE, PHASE_METER_ROLES,
-    DOMAIN, FLEET_LEASE, RELAY, ROLES, SETTINGS, live_mode_enabled,
+    DOMAIN, RELAY, ROLES, SETTINGS, get_state, live_mode_enabled,
 )
 from .demand_history import async_demand_profiles, project
 from .energy import quarter_start_at_or_after, timestamp, watts
@@ -213,7 +213,7 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
                 mode: {key: value for key, value in offer.items() if key != "request"}
                 for mode, offer in offers.items()
             },
-            "fleet_active_until": (expiry.isoformat() if (expiry := self.hass.data.get(FLEET_LEASE)) else None),
+            "fleet_active_until": (expiry.isoformat() if (expiry := get_state(self.hass).fleet_lease) else None),
         })
         self._send_snapshot()
 

@@ -4,7 +4,7 @@ title: Translate panel text through hass.localize
 executor: claude
 size: M
 phase: 3
-status: backlog
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/translations/en.json]
@@ -29,3 +29,4 @@ Custom panels cannot use the integration's translations directly; decide between
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: Routed both panels through hass.localize and HA frontend/get_translations with English fallback, formatted money with Intl, and left command methods unchanged. Both pytest runs passed (156 tests), as did Node and inline locale and catalog checks.

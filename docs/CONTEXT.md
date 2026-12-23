@@ -16,6 +16,8 @@ top-level folder.
 - Coverage: `... pytest.main(['--cov=custom_components.lahems2', '--cov-report=term-missing'])`
   (needs `pytest-cov`).
 - Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
+- Lint and format checks: `pre-commit run --all-files` (`.pre-commit-config.yaml`: ruff
+  lint, codespell, prettier check on `.github/` and `docs/`, YAML and whitespace hooks).
 - hassfest and the HACS check run only in CI (`.github/workflows/validate.yml`).
 - Pinned versions: Home Assistant 2026.11.1, Python 3.14 (`requirements-test.txt`, `hacs.json`).
 
@@ -148,7 +150,7 @@ New tests: one file per module, `tests/test_<module>.py`, no network, no sleeps.
 ## CI and releases
 
 `.github/workflows/validate.yml` (push, PR, manual, and called by release):
-pytest, hassfest, HACS action. `.github/workflows/release.yml` (manual): runs
+pytest, pre-commit, hassfest, HACS action. `.github/workflows/release.yml` (manual): runs
 validate, then `scripts/release_notes.py` checks the manifest version, the
 branch (`-beta.N` from `next`, plain from `main`), that the tag is new and that
 `CHANGELOG.md` has a section, then creates the GitHub (pre-)release. HACS

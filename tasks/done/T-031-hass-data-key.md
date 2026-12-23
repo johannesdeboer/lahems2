@@ -4,7 +4,7 @@ title: Group hass.data keys under one typed object
 executor: claude
 size: S
 phase: 2
-status: ready
+status: done
 shape: ship
 depends_on: [T-022]
 files: [custom_components/lahems2/battery_control.py, custom_components/lahems2/fleet_dispatch.py, custom_components/lahems2/meter_review.py, custom_components/lahems2/const.py, custom_components/lahems2/coordinator.py, tests/, docs/CONTEXT.md]
@@ -30,3 +30,5 @@ Touches Live Mode code: claude only. T-022 landed: keep `async_restore_lease` an
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
 - 2026-12-23: Phase 1 review (T-027): ready; first in Phase 2. Files now include coordinator.py, tests/ and docs/CONTEXT.md; Phase 1 escalations came from missing test and doc paths (claude).
+
+- 2026-12-23: Grouped the four runtime keys, verified both command paths share one lock, and passed all 156 tests (codex).

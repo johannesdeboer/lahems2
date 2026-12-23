@@ -10,7 +10,7 @@ from homeassistant.util.dt import utcnow
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.lahems2.battery_control import async_clear_lease, async_restore_lease, async_save_lease
-from custom_components.lahems2.const import DOMAIN, FLEET_LEASE, LIVE, OPERATING_MODE, SETTINGS, SHADOW
+from custom_components.lahems2.const import DOMAIN, LIVE, OPERATING_MODE, SETTINGS, SHADOW, get_state
 
 
 async def _entry(hass, mode):
@@ -59,7 +59,7 @@ async def test_saved_lease_blocks_battery_mode_after_restart_until_expiry(hass, 
 
     await client.send_json({**command, "id": 1})
     assert (await client.receive_json())["error"]["code"] == "busy"
-    assert hass.data[FLEET_LEASE] == expires
+    assert get_state(hass).fleet_lease == expires
 
     with patch("custom_components.lahems2.battery_control.utcnow", return_value=expires + timedelta(seconds=1)):
         await client.send_json({**command, "id": 2})
@@ -67,7 +67,7 @@ async def test_saved_lease_blocks_battery_mode_after_restart_until_expiry(hass, 
 
     await async_clear_lease(hass, entry)
     await async_restore_lease(hass, entry)
-    assert FLEET_LEASE not in hass.data
+    assert get_state(hass).fleet_lease is None
 
 
 @pytest.mark.parametrize("change", ["shadow_mode", "inputs"])
@@ -99,4 +99,19 @@ async def test_change_while_the_lease_is_written_stops_the_dispatch(hass, hass_w
         assert (await client.receive_json())["error"]["code"] == "plan_changed"
     assert not calls
     await async_restore_lease(hass, entry)
-    assert FLEET_LEASE not in hass.data
+    assert get_state(hass).fleet_lease is None
+
+
+async def test_battery_and_fleet_commands_share_lock(hass, hass_ws_client):
+    await _entry(hass, LIVE)
+    client = await hass_ws_client(hass)
+
+    async with get_state(hass).command_lock:
+        await client.send_json({
+            "id": 1, "type": "lahems2/battery_mode", "battery": "sensor.battery_power", "mode": "pause",
+        })
+        assert (await client.receive_json())["error"]["code"] == "busy"
+        await client.send_json({
+            "id": 2, "type": "lahems2/fleet_dispatch", "mode": "zero_grid", "request_id": "reviewed",
+        })
+        assert (await client.receive_json())["error"]["code"] == "busy"

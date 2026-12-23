@@ -104,13 +104,14 @@ All of these are pure functions or small classes and are tested without HA.
 Safety-critical. Change only when the task's executor is `claude` and it says so.
 `battery_control.py`: `battery_controls(hass, batteries)` finds each battery's
 mode select; `websocket_battery_mode` (admin) sets a mode only in Live Mode, under
-the `lahems2_battery_mode_lock`, and refuses during a fleet lease.
+the shared command lock, and refuses during a fleet lease.
 `fleet_dispatch.py`: `fleet_offers(...)` and `websocket_fleet_dispatch` (admin)
 hand one reviewed quarter, with an expiring lease and SHA-256 request id, to the
 user's controller script. `fleet_test.py`: read-only `fleet_test_report` for the
 commissioning panel, also used per mode by `diagnostics.py` (redacted
-config entry diagnostics). Lease and pending flags live in `hass.data` keys
-`lahems2_fleet_lease`, `lahems2_pending_nom`; the lease is also saved in a
+config entry diagnostics). `const.Lahems2State` holds the shared command lock, fleet lease, pending
+NoM battery ID and weakly referenced meter review drafts under `const.DATA_STATE`
+in `hass.data`. The lease is also saved in a
 `Store` (`lahems2.<entry_id>.fleet_lease`) and restored by both commands, so it
 survives a restart. The options step `operating_mode` goes through
 `live_mode_confirm` before Live Mode is saved; unconfirmed, it aborts in Shadow Mode.

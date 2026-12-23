@@ -10,13 +10,18 @@ from .energy import timestamp, watts
 from .recorder_series import RecordedSeries
 
 
+def battery_predictions_store_key(entry_id):
+    """Get the store key for battery predictions."""
+    return f"{DOMAIN}.{entry_id}.battery_predictions"
+
+
 class BatteryRecorder:
     """Own only forecast records; measured values stay in Recorder."""
 
     def __init__(self, hass, entry, profile):
         self.hass = hass
         self.profile = profile
-        self.store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.battery_predictions")
+        self.store = Store(hass, 1, battery_predictions_store_key(entry.id))
         self.predictions = {}
 
     async def async_load(self):

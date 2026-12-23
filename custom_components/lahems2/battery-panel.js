@@ -936,4 +936,4 @@ class Lahems2BatteryPanel extends HTMLElement {
   }
 }
 
-customElements.define("lahems2-batteries-panel", Lahems2BatteryPanel);
+if (!customElements.get("lahems2-batteries-panel")) customElements.define("lahems2-batteries-panel", Lahems2BatteryPanel);

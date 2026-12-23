@@ -147,4 +147,4 @@ class Lahems2FleetTestPanel extends HTMLElement {
   }
 }
 
-customElements.define("lahems2-fleet-test-panel", Lahems2FleetTestPanel);
+if (!customElements.get("lahems2-fleet-test-panel")) customElements.define("lahems2-fleet-test-panel", Lahems2FleetTestPanel);

@@ -33,7 +33,8 @@ top-level folder.
 `entry.runtime_data` (typed `Lahems2ConfigEntry`), loads the battery recorder,
 starts the coordinator, forwards the sensor platform and registers four panels via
 `panel_custom.async_register_panel` (`_PANELS` tuple: path, element name, title,
-icon, file). `module_url` has no `?v=` cache-busting query yet. There is no
+icon, file). Each `module_url` ends in `?v=<manifest version>` (read with
+`async_get_integration`) so browsers fetch new panels after an update. There is no
 `CONFIG_SCHEMA` (hassfest warns), no `async_remove_entry`, no diagnostics.
 `manifest.json`: config_flow, single_config_entry, integration_type service,
 iot_class local_push, dependencies frontend/http/panel_custom.
@@ -146,7 +147,9 @@ sensors’ read permissions and carries fleet offers computed when the coordinat
 publishes a plan or refreshes the snapshot. The Batteries panel links to
 Configure when there are no configured batteries. The legacy EcoFlow
 card section opens the standard outlook.
-`customElements.define` is unguarded. Colours partly literal hex. Text is English.
+Each `customElements.define` is guarded by `customElements.get`; `lovelace.js`
+imports the panels with its own `?v=` query so a versioned resource URL reuses the
+sidebar modules. Colours partly literal hex. Text is English.
 
 ## Tests
 

@@ -4,7 +4,7 @@ title: Add cache busting to panel URLs and guard element definitions
 executor: local
 size: S
 phase: 1
-status: backlog
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/__init__.py, custom_components/lahems2/lovelace.js, custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/meter-panel.js, custom_components/lahems2/fleet-test-panel.js]
@@ -32,3 +32,4 @@ Read the version once with `homeassistant.loader.async_get_integration(hass, DOM
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: added `?v=<version>` to panel module_urls, guarded every define, lovelace.js reuses its own query for panel imports; tests/test_panels.py added, full suite passes (claude).

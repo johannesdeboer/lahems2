@@ -218,4 +218,4 @@ class MeterCheckPanel extends HTMLElement {
   }
 }
 
-customElements.define("lahems2-meter-check-panel", MeterCheckPanel);
+if (!customElements.get("lahems2-meter-check-panel")) customElements.define("lahems2-meter-check-panel", MeterCheckPanel);

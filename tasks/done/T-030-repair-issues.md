@@ -4,7 +4,7 @@ title: Add repair issues for stale Live Mode inputs and removed entities
 executor: claude
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: [T-031]
 files: [custom_components/lahems2/coordinator.py, custom_components/lahems2/__init__.py, custom_components/lahems2/translations/en.json, tests/, docs/CONTEXT.md, CHANGELOG.md]

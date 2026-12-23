@@ -88,6 +88,7 @@ BACKUP_METER_ROLES = {
 BATTERY_ROLES = {
     "battery_power": Role("Measured power", device_class=POWER, required=True),
     "battery_soc": Role("State of charge", required=True),
+    "battery_schedule": Role("External power schedule", numeric=False),
 }
 PLAN_ROLES = {
     "demand_forecast": Role("Household demand forecast", numeric=False),

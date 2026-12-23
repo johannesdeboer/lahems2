@@ -4,13 +4,41 @@ from datetime import UTC, datetime
 
 import pytest
 
-from custom_components.lahems2.energy import QUARTER, phase_measurements
+from custom_components.lahems2.energy import QUARTER, battery_schedule, phase_measurements
 from custom_components.lahems2.forecast_sources import entsoe_prices, hourly_solar_power
 from custom_components.lahems2.pellet import Pellet, stock_kg
 from custom_components.lahems2.shadow_plan import Battery, QuarterInput, compare, compare_strategies, forecast
 from custom_components.lahems2.thermal import Observation, ThermalModel, ThermalScenario, fit
 
 START = datetime(2026, 11, 23, 0, 0, tzinfo=UTC)
+
+
+def test_sessy_start_only_schedule_requires_explicit_cadence_and_keeps_gaps():
+    attributes = {"dynamic_schedule": {START: -1, (START + 2 * QUARTER).isoformat(): 0.8},
+                  "unit_of_measurement": "kW"}
+    assert battery_schedule(attributes, {}, START, 50, 100)["intervals"] == []
+    battery = {"capacity": 4, "schedule_minutes": "15", "schedule_sign": "positive_discharge"}
+    result = battery_schedule(attributes, battery, START + QUARTER / 2, 50, 100)
+    assert result["status"] == "Available"
+    first, after_gap = result["intervals"]
+    assert first["power_w"] == 1000
+    assert first["start_soc_percent"] == 50
+    assert first["end_soc_percent"] == 53.125
+    assert after_gap["start"] == (START + 2 * QUARTER).isoformat()
+    assert after_gap["power_w"] == -800
+    assert "end_soc_percent" not in after_gap
+
+
+def test_external_schedule_handles_fall_dst_and_zero_without_guessing():
+    first = {"start": "2026-10-25T02:00:00+02:00", "end": "2026-10-25T02:00:00+01:00", "power_w": 0}
+    second = {"start": first["end"], "end": "2026-10-25T02:15:00+01:00", "power_w": 1000}
+    now = datetime.fromisoformat(first["start"])
+    result = battery_schedule({"intervals": [first, second]}, {"capacity": 4}, now, 25, 100)
+    assert [row["power_w"] for row in result["intervals"]] == [0, 0, 0, 0, 1000]
+    assert result["intervals"][-1]["end_soc_percent"] == 31.25
+    assert battery_schedule({"intervals": [second, second]}, {}, now, None, 90)["status"] == (
+        "Overlapping schedule intervals"
+    )
 
 
 def test_provider_forecasts_preserve_resolution_signs_and_gaps():

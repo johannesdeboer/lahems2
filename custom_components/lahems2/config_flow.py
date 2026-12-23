@@ -359,6 +359,12 @@ class _Wizard:
             vol.Optional("power_sign"): selector.SelectSelector({
                 "options": ["positive_charge", "positive_discharge"], "translation_key": "power_sign",
             }),
+            vol.Optional("schedule_sign"): selector.SelectSelector({
+                "options": ["positive_charge", "positive_discharge"], "translation_key": "power_sign",
+            }),
+            vol.Optional("schedule_minutes"): self._choice({
+                "15": "15 minutes", "60": "60 minutes",
+            }),
             vol.Optional("phase"): self._choice({"unset": "Not confirmed", **PHASES}),
         }
         if not self._section_mode:
@@ -387,6 +393,13 @@ class _Wizard:
                         for index, battery in enumerate(self._profile[BATTERIES]) if index != self._battery_index
                     ):
                         errors["battery_power"] = "duplicate_battery"
+                if "battery_schedule" in bindings:
+                    schedule = self._inputs.entity_id(bindings["battery_schedule"])
+                    for index, battery in enumerate(self._profile[BATTERIES]):
+                        other = battery[BINDINGS].get("battery_schedule")
+                        if index != self._battery_index and other and self._inputs.entity_id(other) == schedule:
+                            errors["battery_schedule"] = "duplicate_battery_schedule"
+                            break
                 if not errors:
                     battery = {
                         **previous,
@@ -395,6 +408,11 @@ class _Wizard:
                         "power_sign": user_input["power_sign"],
                         "phase": user_input.get("phase", previous.get("phase", "unset")),
                     }
+                    battery.pop("schedule_minutes", None)
+                    if "schedule_minutes" in user_input:
+                        battery["schedule_minutes"] = user_input["schedule_minutes"]
+                    if "schedule_sign" in user_input:
+                        battery["schedule_sign"] = user_input["schedule_sign"]
                     if self._section_mode and existing:
                         self._profile[BATTERIES][self._battery_index] = battery
                     else:
@@ -412,6 +430,9 @@ class _Wizard:
             key: value for key, value in previous.items() if key != BINDINGS
         }
         values.update(self._suggestions)
+        if existing and "battery_schedule" not in values:
+            device = self._sources.device_for_source(values.get("battery_power"))
+            values.update(self._sources.device_defaults(device, ("battery_schedule",)))
         return self._form(
             "battery", fields, user_input if user_input is not None else values,
             errors, {"number": str(self._battery_index + 1),

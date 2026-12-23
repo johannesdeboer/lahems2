@@ -120,6 +120,37 @@ show recorded SoC, dashed lines show projected SoC, and the amber line shows the
 buy price on a separate scale. Use **Inspect time** to read the values at a
 specific time. EcoFlow controls and live grid phases are below the chart.
 
+Outlook shows a signed power chart under the SoC chart. Positive power means
+charging and negative power means discharging. Use **All batteries** for
+net battery power or select one battery. **Inspect time** shows scheduled
+power per selected battery, total charging and discharging, estimated net
+grid exchange, and the fleet's expected mode for that quarter. A partial
+fleet forecast shows the known subtotal and its coverage. The mode band
+uses **NoM** when the Zero grid preview projects exchange within 50 W of
+zero. The Lovelace card can override this with `nom_tolerance_w`.
+
+### Read a battery controller's own forecast
+
+Under **Configure LAHEMS2 → Home batteries**, open an individual battery and
+select its **External power schedule**. Use **Device schedules** in Outlook
+to view it, including projected SoC when the current SoC and capacity are
+known. That SoC projection stops at the first uncovered interval.
+
+For Sessy, check for **Power Schedule** under the battery device in Home
+Assistant. If it provides the `dynamic_schedule` attribute, confirm your
+controller's 15- or 60-minute interval length and the schedule's power sign.
+The schedule can contain future slots while its current value is unavailable.
+For other providers, use a sensor with an `intervals` attribute containing
+timezone-aware `start`, `end` and signed `power_w` for each interval, as in
+the [external EV schedule format](#read-energy-balance). Select the sign of
+the schedule independently from the measured power sensor. Legacy date-only
+Sessy schedules need a source that supplies timestamped intervals.
+
+Trading, Zero grid and Baseline continue to use LAHEMS2's simulations.
+Device schedules displays the selected controller forecasts. It can estimate
+grid exchange when all batteries have a schedule and a matching household
+baseline is available.
+
 LAHEMS names each battery device after the source device, for example
 **LAHEMS EcoFlow** or **LAHEMS Sessy Top**. If the source device is unnamed,
 the measured power entity provides the name. Duplicate names are

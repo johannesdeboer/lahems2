@@ -64,12 +64,81 @@ function line(points, stepped) {
   return points.map(([x, y], i) => i && stepped ? `H${x}V${y}` : `${i ? "L" : "M"}${x},${y}`).join("");
 }
 
+function powerSummary(powers) {
+  const known = powers.filter(value => value != null);
+  const charge = known.reduce((sum, power) => sum + Math.max(0, power), 0);
+  const discharge = known.reduce((sum, power) => sum + Math.max(0, -power), 0);
+  return {charge, discharge, net: known.length ? charge - discharge : null, known: known.length, total: powers.length};
+}
+
+function systemMode(summary, powers, devices, grid, strategy, tolerance) {
+  if (!summary.known || summary.known !== summary.total) return "Unknown";
+  if (strategy === "zero_grid" && grid != null && Math.abs(grid) <= tolerance) return "NoM";
+  if (summary.charge && summary.discharge) return "Mixed";
+  const charging = summary.net > 0;
+  if (summary.net === 0) return "Idle";
+  const limits = devices.map(device => numeric(charging ? device.charge_limit_w : device.discharge_limit_w));
+  const maximum = limits.every((limit, index) => limit != null && limit >= 0 &&
+    Math.abs(Math.abs(powers[index]) - limit) <= 1);
+  if (charging) return maximum ? "Max buy" : "Buy";
+  return maximum ? "Max sell" : "Sell";
+}
+
+function outlookRows(devices, intervals, sources, strategy, tolerance) {
+  const external = strategy === "external";
+  const baseline = external ? new Map(intervals.map(row => [Date.parse(row.start), row])) : null;
+  const plans = external ? devices.map(device => new Map(
+    (sources[device.index]?.intervals ?? []).map(row => [Date.parse(row.start), row]),
+  )) : [];
+  const schedule = external ? [...new Set(plans.flatMap(plan => [...plan.keys()]))].map(start => ({
+    start, end: start + QUARTER,
+  })) : intervals;
+  return schedule.map(slot => {
+    const start = typeof slot.start === "number" ? slot.start : Date.parse(slot.start);
+    const end = typeof slot.end === "number" ? slot.end : Date.parse(slot.end);
+    const powers = devices.map((device, index) => numeric(
+      external ? plans[index].get(start)?.power_w : slot.battery_power_w?.[device.index],
+    ));
+    const summary = powerSummary(powers);
+    const base = baseline?.get(start);
+    const basePower = base && Date.parse(base.end) === end ? numeric(base.baseline_grid_w) : null;
+    const grid = external && basePower != null && summary.known && summary.known === summary.total
+      ? basePower + summary.net : numeric(slot.proposed_grid_w);
+    return {start, end, powers, grid, mode: systemMode(summary, powers, devices, grid, strategy, tolerance)};
+  }).filter(row => Number.isFinite(row.start) && row.end > row.start).sort((a, b) => a.start - b.start);
+}
+
+function pricePoints(state, intervals, field, start, end) {
+  const prices = new Map();
+  const tariff = state?.attributes;
+  const fixedEnd = Date.parse(tariff?.end_of_fixed_prices_dt);
+  for (const record of tariff?.records ?? []) {
+    const time = Date.parse(record.time);
+    const value = numeric(record.price);
+    if (value != null && time % QUARTER === 0 && time + QUARTER <= fixedEnd) prices.set(time, value);
+  }
+  for (const slot of intervals) {
+    const value = numeric(slot[field]);
+    if (value != null) prices.set(Date.parse(slot.start), value * 100);
+  }
+  const points = [];
+  for (const [time, value] of [...prices].sort(([a], [b]) => a - b)) {
+    if (time >= end || time + QUARTER <= start) continue;
+    if (points.length && points.at(-1)[0] < time) points.push([time, null]);
+    points.push([Math.max(time, start), value], [Math.min(time + QUARTER, end), value]);
+  }
+  return points;
+}
+
+function modeClass(mode) { return `mode-${mode.toLowerCase().replace(" ", "-")}`; }
+
 class Lahems2BatteryPanel extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({mode: "open"});
     this.scope = "all";
     this.strategy = "trading";
+    this.nomTolerance = 50;
     this.history = new Map();
     const styles = element("style", `
       :host {
@@ -132,6 +201,17 @@ class Lahems2BatteryPanel extends HTMLElement {
       .guide { stroke: var(--line); } .forecast { fill: var(--forecast); }
       .now, .cursor { stroke: var(--muted); stroke-dasharray: 4 4; }
       .cursor { stroke: var(--accent); }
+      .power-chart { margin-bottom: 8px; }
+      .power-chart .partial { opacity: .5; stroke-dasharray: 2 2; }
+      .mode-idle { --ink: var(--muted); }
+      .mode-nom { --ink: var(--accent); }
+      .mode-buy { --ink: #3974cc; }
+      .mode-max-buy { --ink: #153f85; }
+      .mode-sell { --ink: #ca692b; }
+      .mode-max-sell { --ink: #973a13; }
+      .mode-mixed { --ink: #9d5bd0; }
+      .mode-unknown { --ink: var(--line); }
+      .power-chart .mode-band { fill: var(--ink); }
       .legend, .reading-values { display: flex; gap: 8px 16px; flex-wrap: wrap; }
       .legend { margin: 4px 0 10px; color: var(--muted); font-size: 12px; }
       .legend span::before, .reading-values span::before {
@@ -256,6 +336,8 @@ class Lahems2BatteryPanel extends HTMLElement {
     }
     this.dashboardSection = section;
     this.configuredBalance = config.entity;
+    const tolerance = numeric(config.nom_tolerance_w);
+    this.nomTolerance = tolerance != null && tolerance >= 0 ? tolerance : 50;
     this.scope = "all";
     this.watched = undefined;
     this.setAttribute("embedded", "");
@@ -343,6 +425,7 @@ class Lahems2BatteryPanel extends HTMLElement {
         own_power: numeric(states[ECO_POWER]?.state), own_status: states[ECO_STATUS]?.state,
       });
     }
+    const fleet = devices.slice();
     if (this.dashboardSection === "ecoflow") {
       const ecoDevices = devices.filter(device => device.eco);
       this.empty.hidden = ecoDevices.length > 0;
@@ -412,7 +495,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     } else {
       this.phaseMeters.hidden = true;
     }
-    if (!this.chart.hidden) this.renderChart(visible, data, states, Date.now(), clock, format);
+    if (!this.chart.hidden) this.renderChart(visible, fleet, data, states, Date.now(), clock, format);
   }
 
   renderGrid(data, hass, locale, format) {
@@ -587,10 +670,15 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.coordinationPage.replaceChildren(dispatch, review);
   }
 
-  renderChart(devices, data, states, now, clock, format) {
+  renderChart(devices, fleet, data, states, now, clock, format) {
     const plan = data.shadow_plan ?? {};
     const scenario = this.strategy === "trading" ? plan : plan.alternatives?.[this.strategy];
     const intervals = scenario?.intervals ?? [];
+    const external = this.strategy === "external";
+    const schedules = data.battery_schedules ?? [];
+    const forecasts = outlookRows(fleet, external ? plan.alternatives?.baseline?.intervals ?? [] : intervals,
+      schedules, this.strategy, this.nomTolerance);
+    const selected = devices.map(device => fleet.findIndex(item => item.index === device.index));
     const start = now - 5 * HOUR;
     const end = now + 19 * HOUR;
     const series = [];
@@ -599,30 +687,23 @@ class Lahems2BatteryPanel extends HTMLElement {
       if (device.soc_percent != null) history.push([now, device.soc_percent]);
       else history.push([now, null]);
       series.push({name: `${device.name} measured`, color: device.color, values: history, fill: true, step: true});
-      series.push({name: `${device.name} expected · LAHEMS2`, color: device.color, dashed: true,
-        values: intervals.map(slot => [Date.parse(slot.end), soc(slot.battery_end_soc_percent?.[device.index])])});
+      const expected = external ? (schedules[device.index]?.intervals ?? []).flatMap(slot => [
+        [Math.max(now, Date.parse(slot.start)), soc(slot.start_soc_percent)],
+        [Date.parse(slot.end), soc(slot.end_soc_percent)],
+      ]) : intervals.map(slot => [Date.parse(slot.end), soc(slot.battery_end_soc_percent?.[device.index])]);
+      series.push({name: `${device.name} expected · ${external ? "Device schedule" : "LAHEMS2"}`,
+        color: device.color, dashed: true, values: expected});
       if (device.eco) series.push({name: "EcoFlow controller forecast", color: "#3980c7", dashed: true, values: ecoForecast(states, now)});
     }
-    const price = new Map();
-    const tariff = states[PRICES]?.attributes;
-    const fixedEnd = Date.parse(tariff?.end_of_fixed_prices_dt);
-    for (const record of tariff?.records ?? []) {
-      const time = Date.parse(record.time);
-      const value = numeric(record.price);
-      if (value != null && time % QUARTER === 0 && time + QUARTER <= fixedEnd) price.set(time, value);
-    }
-    for (const slot of intervals) {
-      const value = numeric(slot.import_price);
-      if (value != null) price.set(Date.parse(slot.start), value * 100);
-    }
-    const priceValues = [];
-    for (const [time, value] of [...price].sort(([a], [b]) => a - b)) {
-      if (time >= end || time + QUARTER <= start) continue;
-      if (priceValues.length && priceValues.at(-1)[0] < time) priceValues.push([time, null]);
-      priceValues.push([Math.max(time, start), value], [Math.min(time + QUARTER, end), value]);
-    }
-    series.push({name: "Buy price", color: "#bf8312", values: priceValues, step: true, price: true});
-    const priceNumbers = priceValues.map(([, value]) => value).filter(value => value != null);
+    const prices = [
+      ["Buy price", PRICES, "import_price", "#bf8312"],
+      ["Sell price", SELL_PRICES, "export_price", "#9d5bd0"],
+    ].map(([name, entity, field, color]) => ({
+      name, color, price: true, step: true,
+      values: pricePoints(states[entity], external ? plan.intervals ?? [] : intervals, field, start, end),
+    }));
+    series.push(...prices);
+    const priceNumbers = prices.flatMap(row => row.values.map(([, value]) => value)).filter(value => value != null);
     const low = Math.min(0, ...priceNumbers);
     const high = Math.max(low + 1, 5, ...priceNumbers);
     const width = this.chartWidth ?? 980;
@@ -634,7 +715,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     const x = time => left + (right - left) * (time - start) / (end - start);
     const y = percent => bottom - percent * (bottom - top) / 100;
     const chart = shape("svg", {class: "chart", viewBox: `0 0 ${width} ${bottom + 29}`,
-      role: "img", "aria-label": "Measured and projected battery charge with electricity buy prices"});
+      role: "img", "aria-label": "Measured and projected battery charge with electricity prices"});
     const plotId = "battery-outlook-plot";
     const clip = shape("clipPath", {id: plotId});
     clip.append(shape("rect", {x: left, y: top, width: right - left, height: bottom - top}));
@@ -643,7 +724,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       shape("text", {x: left, y: 13}, "Charge"),
       shape("text", {x: (left + x(now)) / 2, y: 33, "text-anchor": "middle", class: "period"}, "Past"),
       shape("text", {x: (x(now) + right) / 2, y: 33, "text-anchor": "middle", class: "period"}, "Outlook"));
-    if (priceNumbers.length) chart.append(shape("text", {x: right, y: 13, "text-anchor": "end"}, "Buy price · ct/kWh"));
+    if (priceNumbers.length) chart.append(shape("text", {x: right, y: 13, "text-anchor": "end"}, "Price · ct/kWh"));
     for (const tick of [0, 25, 50, 75, 100]) {
       chart.append(shape("line", {x1: left, x2: right, y1: y(tick), y2: y(tick), class: "guide"}),
         shape("text", {x: left - 5, y: y(tick) + 4, "text-anchor": "end"}, `${tick}%`));
@@ -686,7 +767,9 @@ class Lahems2BatteryPanel extends HTMLElement {
     }
     const cursor = shape("line", {y1: top, y2: bottom, class: "cursor", "pointer-events": "none"});
     chart.append(curves, cursor);
-    this.inspection = {start, end, now, plotted, x, cursor, clock, format};
+    const power = this.renderPower(forecasts, selected, {end, now, width, left, right, x, format});
+    this.inspection = {start, end, now, plotted, x, cursor, clock, format, forecasts, fleet, selected, external,
+      powerCursor: power?.cursor};
 
     const heading = element("div", null, "chart-header");
     const title = element("div");
@@ -694,7 +777,9 @@ class Lahems2BatteryPanel extends HTMLElement {
     const strategies = element("div", null, "group");
     strategies.setAttribute("role", "group");
     strategies.setAttribute("aria-label", "LAHEMS2 plan preview");
-    for (const [id, label] of [["trading", "Trading"], ["zero_grid", "Zero grid"], ["baseline", "Baseline"]]) {
+    const choices = [["trading", "Trading"], ["zero_grid", "Zero grid"], ["baseline", "Baseline"]];
+    if (schedules.some(schedule => schedule.entity_id) || external) choices.push(["external", "Device schedules"]);
+    for (const [id, label] of choices) {
       strategies.append(this.button(label, id === this.strategy, () => {
         this.strategy = id;
         this.render();
@@ -704,7 +789,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     const planPicker = element("div", null, "plan-picker");
     planPicker.append(element("small", "Plan preview"), strategies);
     heading.append(title, planPicker);
-    const note = [
+    const planNote = [
       data.batteries?.length
         ? scenario?.status === "Available" ? "LAHEMS2 plan available" : scenario?.status || "Waiting for a LAHEMS2 forecast"
         : "Add batteries in LAHEMS2 Configure to include them in the joint plan.",
@@ -713,22 +798,76 @@ class Lahems2BatteryPanel extends HTMLElement {
       devices.some(device => device.index === "ecoflow") ? "EcoFlow uses its own plan until added in LAHEMS2." : null,
       data.ev_schedule_status ? `EV plan: ${data.ev_schedule_status}` : null,
       this.historyError ? "Charge history unavailable" : null,
-    ].filter(Boolean).join(" · ");
+    ];
+    const scheduleNote = devices.map(device => {
+      const source = schedules[device.index];
+      if (!source?.entity_id) return `${device.name}: No external power schedule configured`;
+      const reported = Date.parse(source.last_reported);
+      const timestamp = Number.isFinite(reported) ? `; reported at ${clock.format(reported)}` : "";
+      return `${device.name}: ${source.status} (${source.entity_id}${timestamp})`;
+    });
     const empty = element("p", "Waiting for charge readings or prices.", "muted");
     this.chartHeader.replaceChildren(heading);
-    this.chartPlot.replaceChildren(...(plotted.length ? [legend, chart] : [empty]));
-    this.timeline.hidden = this.readingValues.hidden = !plotted.length;
-    this.planNote.textContent = note;
+    this.chartPlot.replaceChildren(...(plotted.length ? [legend, chart] : [empty]),
+      ...(power ? [power.chart, power.legend] : []));
+    this.timeline.hidden = this.readingValues.hidden = !plotted.length && !power;
+    this.planNote.textContent = (external ? scheduleNote : planNote).filter(Boolean).join(" · ");
     this.updateInspection();
+  }
+
+  renderPower(rows, selected, {end, now, width, left, right, x, format}) {
+    const visible = rows.filter(row => row.end > now && row.start < end);
+    if (!visible.length) return null;
+    const summaries = visible.map(row => powerSummary(selected.map(index => row.powers[index])));
+    const scale = Math.max(250, ...summaries.map(summary => Math.abs(summary.net ?? 0)));
+    const center = 59;
+    const top = 23;
+    const bottom = 95;
+    const chart = shape("svg", {class: "chart power-chart", viewBox: `0 0 ${width} 122`, role: "img",
+      "aria-label": "Expected battery power in kilowatts. Positive means charging, negative means discharging. The band shows system mode."});
+    chart.append(shape("text", {x: left, y: 13}, "Battery power · kW"),
+      shape("rect", {class: "forecast", x: x(now), y: top, width: right - x(now), height: bottom - top}),
+      shape("line", {class: "guide", x1: left, x2: right, y1: center, y2: center}),
+      shape("line", {class: "now", x1: x(now), x2: x(now), y1: top, y2: bottom}));
+    for (const [y, label] of [[top, `+${format.format(scale / 1000)}`], [center, "0"],
+      [bottom, `−${format.format(scale / 1000)}`]]) {
+      chart.append(shape("text", {x: left - 5, y: y + 4, "text-anchor": "end"}, label));
+    }
+    chart.append(shape("text", {x: left - 5, y: 113, "text-anchor": "end"}, "Mode"));
+    visible.forEach((row, index) => {
+      const {net, known, total} = summaries[index];
+      const start = x(Math.max(row.start, now));
+      const barWidth = x(Math.min(row.end, end)) - start;
+      if (net != null) {
+        const height = Math.abs(net) * (center - top) / scale;
+        const color = net < 0 ? "#ca692b" : "#218c82";
+        const bar = shape("rect", {x: start, width: barWidth, y: net > 0 ? center - height : center,
+          height: Math.max(1, height), fill: color, stroke: color, "stroke-width": known < total ? 1 : 0,
+          class: known < total ? "partial" : ""});
+        bar.append(shape("title", {}, `${format.format(net)} W · ${known}/${total} batteries`));
+        chart.append(bar);
+      }
+      const marker = shape("rect", {x: start, width: barWidth, y: 103, height: 12, class: `mode-band ${modeClass(row.mode)}`});
+      marker.append(shape("title", {}, row.mode));
+      chart.append(marker);
+    });
+    const cursor = shape("line", {y1: top, y2: 115, class: "cursor", "pointer-events": "none"});
+    chart.append(cursor);
+    const legend = element("div", null, "legend");
+    legend.setAttribute("aria-label", "Expected system modes");
+    for (const mode of new Set(visible.map(row => row.mode))) legend.append(element("span", mode, modeClass(mode)));
+    return {chart, cursor, legend};
   }
 
   updateInspection() {
     if (!this.inspection) return;
-    const {start, end, now, plotted, x, cursor, clock, format} = this.inspection;
+    const {start, end, now, plotted, x, cursor, clock, format, forecasts, fleet, selected, external, powerCursor} = this.inspection;
     const time = start + Number(this.timeInput.value) * (end - start) / Number(this.timeInput.max);
     cursor.setAttribute("x1", x(time));
     cursor.setAttribute("x2", x(time));
     cursor.setAttribute("visibility", time === now ? "hidden" : "visible");
+    powerCursor?.setAttribute("x1", x(time));
+    powerCursor?.setAttribute("x2", x(time));
     const timeLabel = time === now ? "Now" : clock.format(time);
     this.timeOutput.textContent = timeLabel;
     this.timeInput.setAttribute("aria-valuetext", timeLabel);
@@ -748,7 +887,29 @@ class Lahems2BatteryPanel extends HTMLElement {
       reading.style.setProperty("--ink", row.color);
       return [reading];
     });
-    this.readingValues.replaceChildren(...(values.length ? values : [element("span", "No reading at this time", "muted")]));
+    const forecast = time >= now ? forecasts.find(row => row.start <= time && time < row.end) : null;
+    const detail = [];
+    if (forecast) {
+      const watts = value => `${format.format(value)} W`;
+      const scope = powerSummary(selected.map(index => forecast.powers[index]));
+      const coverage = scope.known < scope.total ? ` · ${scope.known}/${scope.total} scheduled` : "";
+      detail.push(element("div", `${clock.format(forecast.start)}–${clock.format(forecast.end)} · ${external ? "Device schedules" : "Simulated"} · ${forecast.mode}`));
+      if (scope.net != null) detail.push(element("div",
+        `${coverage ? "Known subtotal" : "Net battery power"} ${watts(scope.net)} · Charge ${watts(scope.charge)} · Discharge ${watts(scope.discharge)}${coverage}`));
+      for (const index of selected) {
+        const value = forecast.powers[index];
+        detail.push(element("div", `${fleet[index].name} · ${value == null ? "Schedule unavailable" : watts(value)}`));
+      }
+      if (forecast.grid != null) {
+        const direction = forecast.grid < 0 ? "export" : forecast.grid > 0 ? "import" : "balanced";
+        const kwh = Math.abs(forecast.grid) * (forecast.end - forecast.start) / 3_600_000_000;
+        detail.push(element("div", `${external ? "Estimated" : "Simulated"} grid ${direction} · ${watts(Math.abs(forecast.grid))} · ${format.format(kwh)} kWh`));
+      }
+    } else if (time >= now) {
+      detail.push(element("div", "No battery-power forecast for this quarter", "muted"));
+    }
+    this.readingValues.replaceChildren(...values, ...detail);
+    if (!values.length && !detail.length) this.readingValues.append(element("div", "No reading at this time", "muted"));
   }
 }
 

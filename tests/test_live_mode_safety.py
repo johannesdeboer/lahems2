@@ -3,6 +3,8 @@
 from datetime import timedelta
 from unittest.mock import patch
 
+import pytest
+from homeassistant.core import SupportsResponse
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util.dt import utcnow
 from pytest_homeassistant.common import MockConfigEntry
@@ -52,7 +54,6 @@ async def test_saved_lease_blocks_battery_mode_after_restart_until_expiry(hass, 
     entry = await _entry(hass, LIVE)
     expires = utcnow() + timedelta(minutes=15)
     await async_save_lease(hass, entry, expires)
-    hass.data.pop(FLEET_LEASE)  # a restart loses hass.data; only the Store remains
     client = await hass_ws_client(hass)
     command = {"type": "lahems2/battery_mode", "battery": "sensor.battery_power", "mode": "pause"}
 
@@ -65,5 +66,37 @@ async def test_saved_lease_blocks_battery_mode_after_restart_until_expiry(hass, 
         assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
 
     await async_clear_lease(hass, entry)
+    await async_restore_lease(hass, entry)
+    assert FLEET_LEASE not in hass.data
+
+
+@pytest.mark.parametrize("change", ["shadow_mode", "inputs"])
+async def test_change_while_the_lease_is_written_stops_the_dispatch(hass, hass_ws_client, change):
+    entry = await _entry(hass, LIVE)
+    start = utcnow() + timedelta(minutes=5)
+    offer = {"reason": None, "request_id": "reviewed", "request": {
+        "request_id": "reviewed", "start": start.isoformat(), "expires_at": (start + timedelta(minutes=15)).isoformat()}}
+    calls = []
+
+    async def script(call):
+        calls.append(call)
+        return {"request_id": "reviewed", "accepted": True}
+
+    async def save_then_change(*args):
+        await async_save_lease(*args)
+        if change == "inputs":
+            offer["request_id"] = "different inputs"
+        else:
+            hass.config_entries.async_update_entry(entry, data={SETTINGS: {OPERATING_MODE: SHADOW}})
+
+    hass.services.async_register("script", "fleet", script, supports_response=SupportsResponse.ONLY)
+    client = await hass_ws_client(hass)
+    with (
+        patch.object(entry.runtime_data, "fresh_fleet_offers", side_effect=lambda: ("script.fleet", {"zero_grid": offer})),
+        patch("custom_components.lahems2.fleet_dispatch.async_save_lease", save_then_change),
+    ):
+        await client.send_json({"id": 1, "type": "lahems2/fleet_dispatch", "mode": "zero_grid", "request_id": "reviewed"})
+        assert (await client.receive_json())["error"]["code"] == "plan_changed"
+    assert not calls
     await async_restore_lease(hass, entry)
     assert FLEET_LEASE not in hass.data

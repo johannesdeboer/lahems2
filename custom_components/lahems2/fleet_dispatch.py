@@ -99,6 +99,18 @@ def _within_rating(battery, target):
     return charge is not None and discharge is not None and -discharge <= target <= charge
 
 
+def _reviewed_request(entry, msg):
+    """Return the script and request the admin reviewed, or the reason it no longer applies."""
+    if entry.state is not ConfigEntryState.LOADED or not live_mode_enabled(entry.options or entry.data):
+        return None, None, "LAHEMS2 settings changed. Review the updated quarter."
+    script, offers = entry.runtime_data.fresh_fleet_offers()
+    offer = offers[msg["mode"]]
+    request = offer.get("request")
+    if not request or offer["request_id"] != msg["request_id"] or timestamp(request["start"]) <= utcnow():
+        return None, None, offer["reason"] or "Review the updated quarter."
+    return script, request, None
+
+
 @websocket_api.websocket_command({
     vol.Required("type"): "lahems2/fleet_dispatch",
     vol.Required("mode"): vol.In(tuple(FLEET_MODES)),
@@ -123,14 +135,19 @@ async def websocket_fleet_dispatch(hass, connection, msg):
             connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to submit a quarter.")
             return
         await async_restore_lease(hass, entry)
-        coordinator = entry.runtime_data
-        script, offers = coordinator.fresh_fleet_offers()
-        offer = offers[msg["mode"]]
-        request = offer.get("request")
-        if not request or offer["request_id"] != msg["request_id"] or timestamp(request["start"]) <= utcnow():
-            connection.send_error(msg["id"], "plan_changed", offer["reason"] or "Review the updated quarter.")
+        script, request, reason = _reviewed_request(entry, msg)
+        if not request:
+            connection.send_error(msg["id"], "plan_changed", reason)
             return
-        await async_save_lease(hass, entry, timestamp(request["expires_at"]))
+        expires = timestamp(request["expires_at"])
+        await async_save_lease(hass, entry, expires)
+        # Settings, sensors or the clock can change during the write. No await between this check and the call.
+        script, request, reason = _reviewed_request(entry, msg)
+        if not request:
+            await async_clear_lease(hass, entry)
+            connection.send_error(msg["id"], "plan_changed", reason)
+            return
+        hass.data[FLEET_LEASE] = expires
         try:
             async with asyncio.timeout(8):
                 response = await hass.services.async_call(

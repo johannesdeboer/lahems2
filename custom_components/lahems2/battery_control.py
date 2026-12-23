@@ -49,8 +49,7 @@ async def async_restore_lease(hass, entry):
 
 
 async def async_save_lease(hass, entry, expires):
-    """Hold the lease in memory and on disk before the controller is called."""
-    hass.data[FLEET_LEASE] = expires
+    """Write the lease to disk; the caller holds it in memory once its checks still pass."""
     await _lease_store(hass, entry).async_save({"expires_at": expires.isoformat()})
 
 

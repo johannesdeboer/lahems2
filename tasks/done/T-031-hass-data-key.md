@@ -4,7 +4,7 @@ title: Group hass.data keys under one typed object
 executor: claude
 size: S
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: [T-022]
 files: [custom_components/lahems2/battery_control.py, custom_components/lahems2/fleet_dispatch.py, custom_components/lahems2/meter_review.py, custom_components/lahems2/const.py, custom_components/lahems2/coordinator.py, tests/, docs/CONTEXT.md]

@@ -71,7 +71,7 @@ whether it is required, and which freshness limit applies.
 | Roles, keys, mode helpers | `const.py` |
 | Setup and options wizard (about 30 steps, English) | `config_flow.py`, `translations/en.json` |
 | Reading inputs, suggestions, areas | `inputs.py`, `sources.py`, `model.py` |
-| Snapshot, coordinator, entities | `sensor.py` (coordinator lives here today) |
+| Snapshot, coordinator, entities | `coordinator.py`, `sensor.py` |
 | Energy normalisation, schedules, P1 failover | `energy.py`, `grid_meter.py` |
 | Planning and strategy comparison | `planning.py`, `shadow_plan.py`, `thermal.py`, `pellet.py`, `battery_coordination.py` |
 | Commands (Live Mode only) | `battery_control.py`, `fleet_dispatch.py` |
@@ -85,8 +85,7 @@ Panels are plain web components (no build step, no Lit yet) served from
 
 - Hard-coded EcoFlow and price entity ids in `battery-panel.js`.
 - Large sensor attributes are rebuilt and broadcast on every input change.
-- The coordinator lives in `sensor.py`; `config_flow.py` and `battery-panel.js`
-  are about 1,000 lines each.
+- `config_flow.py` and `battery-panel.js` are about 1,000 lines each.
 - Fleet lease and pending flags live only in `hass.data` (lost on restart).
 - Profile stored in `entry.options` with `entry.data` left stale.
 

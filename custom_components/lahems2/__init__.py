@@ -5,7 +5,6 @@ from pathlib import Path
 import homeassistant.helpers.config_validation as cv
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.dispatcher import async_dispatcher_send
@@ -14,6 +13,7 @@ from homeassistant.helpers.typing import ConfigType
 from .battery_control import websocket_battery_mode
 from .battery_recorder import battery_predictions_store_key
 from .const import DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH, SETTINGS
+from .coordinator import Lahems2ConfigEntry, SnapshotCoordinator
 from .fleet_dispatch import websocket_fleet_dispatch
 from .fleet_test import PANEL_PATH as FLEET_TEST_PATH, websocket_fleet_test
 from .meter_review import PANEL_PATH, websocket_meter_review
@@ -48,8 +48,12 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_setup_entry(hass: HomeAssistant, entry: Lahems2ConfigEntry) -> bool:
     """Set up read-only entities and register the dashboard in the sidebar."""
+    coordinator = SnapshotCoordinator(hass, entry)
+    entry.runtime_data = coordinator
+    await coordinator.battery_recorder.async_load()
+    coordinator.start()
     await hass.config_entries.async_forward_entry_setups(entry, _PLATFORMS)
     profile = entry.options or entry.data
     hide_legacy = (profile.get(SETTINGS, {}).get(HIDE_LEGACY_DASHBOARDS, False)
@@ -67,7 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: Lahems2ConfigEntry) -> bool:
     """Unload the read-only sensors and remove the sidebar panel."""
     if not await hass.config_entries.async_unload_platforms(entry, _PLATFORMS):
         return False
@@ -77,7 +81,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     return True
 
 
-async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+async def async_remove_entry(hass: HomeAssistant, entry: Lahems2ConfigEntry) -> None:
     """Remove the battery predictions file when LAHEMS2 is removed."""
     from homeassistant.helpers.storage import Store
     

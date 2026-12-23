@@ -13,8 +13,10 @@ top-level folder.
 - All tests: `python -c "import homeassistant; import pytest; raise SystemExit(pytest.main())"`
   (`import homeassistant` first is required; plain `pytest` fails on an httpx alias).
 - One file or test: append args, e.g. `... pytest.main(['tests/test_model.py', '-q'])`.
-- Coverage: `... pytest.main(['--cov=custom_components.lahems2', '--cov-report=term-missing'])`
-  (needs `pytest-cov`).
+- Coverage: `... pytest.main(['--cov=custom_components', '--cov-report=term-missing'])`
+  (`pytest-cov` is in `requirements-test.txt`). Use the directory: a dotted module such
+  as `--cov=custom_components.lahems2` imports the integration before the HA test
+  plugin starts and crashes in `dbus_fast`.
 - Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
 - Lint and format checks: `pre-commit run --all-files` (`.pre-commit-config.yaml`: ruff
   lint, codespell, prettier check on `.github/` and `docs/`, YAML and whitespace hooks).
@@ -27,7 +29,9 @@ top-level folder.
 `/lahems2-assets/` and the websocket commands (`lahems2/meter_review`,
 `lahems2/battery_mode`, `lahems2/fleet_dispatch`, `lahems2/fleet_test`,
 `lahems2/subscribe_snapshot`).
-`async_setup_entry` forwards the sensor platform and registers four panels via
+`async_setup_entry` creates the `SnapshotCoordinator`, stores it as
+`entry.runtime_data` (typed `Lahems2ConfigEntry`), loads the battery recorder,
+starts the coordinator, forwards the sensor platform and registers four panels via
 `panel_custom.async_register_panel` (`_PANELS` tuple: path, element name, title,
 icon, file). `module_url` has no `?v=` cache-busting query yet. There is no
 `CONFIG_SCHEMA` (hassfest warns), no `async_remove_entry`, no diagnostics.
@@ -59,8 +63,11 @@ picks the primary or backup P1 meter with recovery delay.
 
 ## Snapshot coordinator and sensors
 
-`sensor.py`. `SnapshotCoordinator(DataUpdateCoordinator[dict])` is created in the
-platform's `async_setup_entry` and stored as `entry.runtime_data`. `start()`
+`coordinator.py`. `SnapshotCoordinator(DataUpdateCoordinator[dict])` and
+`type Lahems2ConfigEntry = ConfigEntry[SnapshotCoordinator]`. The coordinator is
+created in `__init__.py` `async_setup_entry`; `sensor.py` only reads
+`entry.runtime_data` and uses public methods (`battery_names()`,
+`snapshot_payload()`), never `_inputs`. `start()`
 listens to registry events, a timer (60 s, faster with phase meters) and state
 changes of all bound entities. A two-second debouncer rebuilds immediately on
 the first event and coalesces events during the cooldown into one trailing
@@ -72,7 +79,7 @@ Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
 default icons in `icons.json` for translated sensors, and compact
 `extra_state_attributes` with `_unrecorded_attributes`.
 Data status, Actual and P1 meter status use ENUM keys with translated states.
-`PARALLEL_UPDATES` is unset.
+`sensor.py` sets `PARALLEL_UPDATES = 0`.
 Panels find their sensor by the `lahems2_view` attribute. Energy Balance exposes
 measured flows and `tariff_entity_ids` for import and export. Each tariff
 ID comes from the forecast binding when configured, otherwise the price binding.
@@ -109,7 +116,8 @@ config entry diagnostics). Lease and pending flags live in `hass.data` keys
 grid and tariffs, solar, EV, home batteries, operating mode, Energy sources).
 Step ids and field labels are in `translations/en.json` under `config` and
 `options`. Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
-Tests: `tests/test_milestone.py` drives the flows with a real HA test instance.
+Tests: `tests/test_milestone.py` drives the flows with a real HA test instance;
+`tests/test_config_flow.py` covers the error branches (99%) and reuses its helpers.
 
 ## Recorder and history
 

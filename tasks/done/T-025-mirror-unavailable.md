@@ -4,7 +4,7 @@ title: Make mirror sensors unavailable when their source is
 executor: local
 size: S
 phase: 1
-status: backlog
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/sensor.py]
@@ -30,3 +30,4 @@ Override `available` in `ConfiguredInput`: `super().available and` the source re
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: ConfiguredInput.available is False for snapshot statuses with no source state (Unavailable, missing, removed, disabled); replaced the broken local test with a setup-based one; 136 passed (claude).

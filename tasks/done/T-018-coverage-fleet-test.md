@@ -4,7 +4,7 @@ title: Raise test coverage of fleet_test.py to 95%
 executor: local
 size: S
 phase: 1
-status: backlog
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/fleet_test.py]
@@ -30,3 +30,4 @@ Write `tests/test_fleet_test.py`. Read the module and test every branch shown as
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-23: wrote tests/test_fleet_test.py (candidate entities, report with and without meter status, websocket unavailable/success/invalid mode/non-admin); fleet_test.py at 100% coverage, 89 tests pass. `--cov` via pytest-cov crashes on dbus_fast import in this venv, so coverage was measured with `coverage run` (claude).

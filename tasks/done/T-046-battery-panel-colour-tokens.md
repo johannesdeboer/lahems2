@@ -4,7 +4,7 @@ title: Move the batteries panel's chart colours to CSS custom properties
 executor: local
 size: S
 phase: 3
-status: backlog
+status: done
 shape: ship
 depends_on: [T-042]
 files: [custom_components/lahems2/battery-panel.js]
@@ -33,3 +33,4 @@ Token names and values come from docs/specs/ui.md (Phase 3).
 ## Log
 
 - 2026-12-24: split off from T-042 so a local model can hold it (claude).
+- 2026-12-24: Moved chart colours to CSS variables with overview defaults. Hex check, token comparison and full suite passed (158 tests).

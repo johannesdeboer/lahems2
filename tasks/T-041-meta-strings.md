@@ -1,32 +1,36 @@
 ---
 id: T-041
-title: Replace middle-dot meta strings and the check-mark symbol
+title: Replace middle-dot meta strings in the overview and batteries panels
 executor: local
 size: M
 phase: 3
 status: backlog
 shape: ship
+check: "! grep -n ' · ' custom_components/lahems2/dashboard.js custom_components/lahems2/battery-panel.js"
 depends_on: []
-files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/meter-panel.js, custom_components/lahems2/fleet-test-panel.js, custom_components/lahems2/inputs.py]
+files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/translations/en.json, custom_components/lahems2/inputs.py]
 new_files: []
 context: [Frontend panels]
 attempts: 0
 ---
 ## Goal
 
-About 40 strings join facts with " · " ("Shadow Mode · Monitoring and planning only"). Show them as separate labelled lines, and replace "✓ Live" with plain text or an ha-icon.
+About 30 strings join facts with " · " ("Shadow Mode · Monitoring and planning only"). Show them as separate labelled lines. The other two panels are T-045.
 
 ## Acceptance
 
 ```bash
-grep -c ' · ' on the listed JS files prints 0
+! grep -n ' · ' custom_components/lahems2/dashboard.js custom_components/lahems2/battery-panel.js
 python -c "import homeassistant; import pytest; raise SystemExit(pytest.main())"
 ```
 
 ## Context
+
+Most strings are `this.t(key, fallback)`: change the fallback and the same key (`panel_<key>`) in translations/en.json together. In inputs.py, "Battery 1 · Power" is a dictionary key: only change what is shown (`display_name`).
 
 Wait for the Phase 3 visual direction (docs/specs/ui.md) before starting.
 
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
+- 2026-12-24: moved the two small panels to T-045, listed en.json and added a check (claude).

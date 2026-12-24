@@ -4,7 +4,7 @@ title: Replace middle-dot meta strings in the meter and fleet-test panels
 executor: local
 size: S
 phase: 3
-status: review
+status: done
 shape: ship
 check: "! grep -nE ' · |✓' custom_components/lahems2/meter-panel.js custom_components/lahems2/fleet-test-panel.js"
 depends_on: []

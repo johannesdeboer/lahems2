@@ -30,7 +30,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: ConfigE
         snapshot = coordinator.snapshot_payload() if coordinator.data else None
         fleet_test = {mode: coordinator.fresh_fleet_test(mode) for mode in FLEET_MODES}
     return async_redact_data({
-        "profile": dict(entry.options or entry.data),
+        "profile": dict(entry.data),
         "snapshot": snapshot,
         "fleet_test": fleet_test,
     }, TO_REDACT)

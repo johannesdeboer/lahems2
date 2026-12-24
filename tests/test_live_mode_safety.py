@@ -10,7 +10,7 @@ from homeassistant.util.dt import utcnow
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.lahems2.battery_control import async_clear_lease, async_restore_lease, async_save_lease
-from custom_components.lahems2.const import DOMAIN, LIVE, OPERATING_MODE, SETTINGS, SHADOW, get_state
+from custom_components.lahems2.const import BINDINGS, DOMAIN, LIVE, OPERATING_MODE, SETTINGS, SHADOW, get_state, live_mode_enabled
 
 
 async def _entry(hass, mode):
@@ -36,18 +36,40 @@ async def test_live_mode_without_confirmation_keeps_shadow_mode(hass):
     result = await manager.async_configure(result["flow_id"], {"confirm": False})
     assert result["type"] == FlowResultType.ABORT
     assert result["reason"] == "live_mode_not_confirmed"
-    assert (entry.options or entry.data)[SETTINGS][OPERATING_MODE] == SHADOW
+    assert entry.data[SETTINGS][OPERATING_MODE] == SHADOW
 
     manager, result = await _operating_mode(hass, entry, LIVE)
     result = await manager.async_configure(result["flow_id"], {"confirm": True})
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options[SETTINGS][OPERATING_MODE] == LIVE
+    assert entry.data[SETTINGS][OPERATING_MODE] == LIVE
 
 
 async def test_staying_in_live_mode_needs_no_new_confirmation(hass):
     entry = await _entry(hass, LIVE)
     _, result = await _operating_mode(hass, entry, LIVE)
     assert result["type"] == FlowResultType.CREATE_ENTRY
+
+
+async def test_v1_entry_moves_options_profile_into_data_and_keeps_live_mode(hass):
+    saved = {SETTINGS: {OPERATING_MODE: LIVE}, BINDINGS: {"grid_meter": {"entity_id": "sensor.grid_power"}}}
+    entry = MockConfigEntry(domain=DOMAIN, version=1, data={SETTINGS: {OPERATING_MODE: SHADOW}}, options=saved)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.version == 2
+    assert dict(entry.data) == saved
+    assert not entry.options
+    assert live_mode_enabled(entry.data)
+    _, result = await _operating_mode(hass, entry, LIVE)
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert entry.data[BINDINGS] == saved[BINDINGS] and live_mode_enabled(entry.data) and not entry.options
+
+
+async def test_newer_entry_version_is_not_loaded(hass):
+    entry = MockConfigEntry(domain=DOMAIN, version=3, data={SETTINGS: {OPERATING_MODE: LIVE}})
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    assert dict(entry.data) == {SETTINGS: {OPERATING_MODE: LIVE}}
 
 
 async def test_saved_lease_blocks_battery_mode_after_restart_until_expiry(hass, hass_ws_client):

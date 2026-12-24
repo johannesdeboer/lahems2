@@ -46,7 +46,7 @@ class SnapshotCoordinator(DataUpdateCoordinator[dict]):
 
     def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
         super().__init__(hass, _LOGGER, name="LAHEMS2", config_entry=entry)
-        self.profile = entry.options or entry.data
+        self.profile = entry.data
         self._entry = entry
         self._refresh_debouncer = Debouncer(
             hass, _LOGGER, cooldown=2, immediate=True, function=self._refresh,

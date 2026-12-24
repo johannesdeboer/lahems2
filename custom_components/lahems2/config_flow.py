@@ -475,7 +475,7 @@ class _Wizard:
 class Lahems2ConfigFlow(_Wizard, config_entries.ConfigFlow, domain=DOMAIN):
     """Create a single LAHEMS2 configuration entry."""
 
-    VERSION = 1
+    VERSION = 2
 
     @staticmethod
     @callback
@@ -493,11 +493,11 @@ class Lahems2ConfigFlow(_Wizard, config_entries.ConfigFlow, domain=DOMAIN):
         return self.async_create_entry(title="LAHEMS2", data=self._profile)
 
 
-class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
+class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
     """Edit saved bindings and reload Data Status."""
 
     async def async_step_init(self, user_input=None):
-        self._start(dict(self.config_entry.options or self.config_entry.data))
+        self._start(dict(self.config_entry.data))
         self._section_mode = True
         self._profile.update(deepcopy(self._previous))
         self._sources = await Sources.load(self._inputs)
@@ -1135,6 +1135,9 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlowWithReload):
         return self._form("battery_control_modes", fields, user_input if user_input is not None else defaults, errors)
 
     def _finish(self):
-        if self._previous != (self.config_entry.options or self.config_entry.data):
+        if self._previous != self.config_entry.data:
             return self.async_abort(reason="settings_changed")
-        return self.async_create_entry(title="", data=self._profile)
+        # The profile lives in entry.data; options stay empty.
+        if self.hass.config_entries.async_update_entry(self.config_entry, data=self._profile):
+            self.hass.config_entries.async_schedule_reload(self.config_entry.entry_id)
+        return self.async_create_entry(title="", data={})

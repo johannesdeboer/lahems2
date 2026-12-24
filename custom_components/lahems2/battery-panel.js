@@ -149,6 +149,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       h1, h2, p { margin: 0; }
       h2 { font-size: 20px; letter-spacing: -.025em; }
       .muted, small { color: var(--muted); line-height: 1.5; }
+      .lines { white-space: pre-line; }
       .tabs, .group, .chart-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .tabs { margin-bottom: 12px; }
       button {
@@ -289,7 +290,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.timeOutput.setAttribute("for", timeLabel.htmlFor);
     this.timeline.append(timeLabel, this.timeInput, this.timeOutput);
     this.readingValues = element("div", null, "reading-values");
-    this.planNote = element("p", null, "muted plan-note");
+    this.planNote = element("p", null, "muted plan-note lines");
     this.chart.append(this.chartHeader, this.chartPlot, this.timeline, this.readingValues, this.planNote);
     this.details = element("div", null, "details-grid");
     this.details.append(this.phaseMeters);
@@ -497,7 +498,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       const level = soc(device.soc_percent);
       const reserve = soc(device.reserve_percent);
       const flow = power == null ? this.t("power_unavailable", "Power unavailable")
-        : `${power > 30 ? this.t("charging_down", "↓ Charging") : power < -30 ? this.t("discharging_up", "↑ Discharging") : this.t("idle", "Idle")} · ${format.format(Math.abs(power))} W`;
+        : `${power > 30 ? this.t("charging_down", "↓ Charging") : power < -30 ? this.t("discharging_up", "↑ Discharging") : this.t("idle", "Idle")} ${format.format(Math.abs(power))} W`;
       const charge = element("div", null, "charge");
       charge.append(element("b", level == null ? "—" : `${format.format(level)}%`), element("span", flow));
       card.append(element("span", device.name, "battery-name"), charge);
@@ -556,7 +557,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     const control = device.control;
     const wrapper = element("div", null, "manual-control");
     const reported = control.reported_option ? this.t("controller_option", "Controller option: {option}", {option: control.reported_option}) : null;
-    wrapper.append(element("p", [reported, control.reason].filter(Boolean).join(" · ") || this.t("manual_control", "Manual control"), "muted"));
+    wrapper.append(element("p", [reported, control.reason].filter(Boolean).join("\n") || this.t("manual_control", "Manual control"), "muted lines"));
     const group = element("div", null, "group");
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", this.t("manual_modes_for", "Manual modes for {name}", {name: device.name}));
@@ -607,19 +608,19 @@ class Lahems2BatteryPanel extends HTMLElement {
         const current = values?.current_a;
         const diagnostics = data.phase_diagnostics?.[phase] ?? [];
         const summary = [power == null ? null : direction, current == null ? null : `${format.format(current)} A`]
-          .filter(Boolean).join(" · ");
+          .filter(Boolean).join("\n");
         card.append(element("b", phase.toUpperCase()),
           element("p", power == null ? "—" : `${format.format(Math.abs(power))} W`));
         if (summary || !diagnostics.length) {
-          card.append(element("span", summary || this.t("unavailable", "Unavailable"), "muted"));
+          card.append(element("span", summary || this.t("unavailable", "Unavailable"), "muted lines"));
         }
         for (const detail of diagnostics) {
           const age = detail.age_seconds == null ? (detail.entity_id ? this.t("no_report_time", "No report time") : null) :
             detail.age_seconds < 60 ? this.t("s_ago", "{seconds} s ago", {seconds: format.format(detail.age_seconds)}) :
               this.t("min_ago", "{minutes} min ago", {minutes: format.format(Math.floor(detail.age_seconds / 60))});
           const row = element("div", [
-            measurementLabels[detail.kind], detail.status, age,
-          ].filter(Boolean).join(" · "), "muted");
+            measurementLabels[detail.kind] ? `${measurementLabels[detail.kind]}: ${detail.status}` : detail.status, age,
+          ].filter(Boolean).join("\n"), "muted lines");
           if (detail.entity_id) row.title = detail.entity_id;
           card.append(row);
         }
@@ -636,12 +637,12 @@ class Lahems2BatteryPanel extends HTMLElement {
         });
         const reported = meter.last_reported ? this.t("reported_at", "Reported at {time}", {time: meterClock.format(new Date(meter.last_reported))}) : "";
         const meterName = hass.states[meter.entity_id]?.attributes?.friendly_name ?? meter.entity_id;
-        this.phaseMeters.insertBefore(element("p", [source, total].filter(Boolean).join(" · "), "muted"), live);
+        this.phaseMeters.insertBefore(element("p", [source, total].filter(Boolean).join(": "), "muted"), live);
         const notes = [
           meterName, meter.quality === "total_only" ? this.t("incomplete_phase_data", "Incomplete phase data") : "",
           meter.primary_recovering ? this.t("waiting_for_stable_primary_reports", "Waiting for stable primary reports") : "", reported,
         ];
-        if (notes.some(Boolean)) this.phaseMeters.append(element("p", notes.filter(Boolean).join(" · "), "muted control-notes"));
+        if (notes.some(Boolean)) this.phaseMeters.append(element("p", notes.filter(Boolean).join("\n"), "muted control-notes lines"));
       }
     }
   }
@@ -669,7 +670,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     };
     const dispatch = element("section");
     dispatch.append(element("h2", this.t("joint_battery_plan", "Joint battery plan")),
-      element("p", this.t("next_full_quarter_positive_power_charges", "Next full quarter · Positive power charges the battery."), "muted"));
+      element("p", this.t("next_full_quarter_positive_power_charges", "Next full quarter\nPositive power charges the battery."), "muted lines"));
     const choices = element("div", null, "group");
     for (const [id, label] of [["trading", this.t("trading", "Trading")], ["zero_grid", this.t("nom", "NoM")], ["pause", this.t("pause", "Pause")],
         ["max_buy", this.t("max_charge", "Max charge")], ["max_sell", this.t("max_discharge", "Max discharge")]]) {
@@ -689,7 +690,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     dispatch.append(element("p", plan?.status ?? this.t("waiting_for_plan", "Waiting for plan"), "coordination-status"),
       element("p", plan?.reason ?? this.t("configure_batteries_and_forecasts_in_lahems2", "Configure batteries and forecasts in LAHEMS2."), "muted"));
     if (plan?.batteries?.length) {
-      dispatch.append(element("p", this.t("planned_ev_power", "{start} → {end} · Planned EV power {power}", {start: at(plan.start), end: at(plan.end), power: watts(plan.ev_w)}), "muted"),
+      dispatch.append(element("p", this.t("planned_ev_power", "{start} → {end}\nPlanned EV power: {power}", {start: at(plan.start), end: at(plan.end), power: watts(plan.ev_w)}), "muted lines"),
         table([this.t("battery", "Battery"), this.t("measured", "Measured"), this.t("proposed", "Proposed")], plan.batteries.map(row =>
           [row.name, watts(row.measured_w), watts(row.target_w)])),
         table([this.t("grid", "Grid"), "L1", "L2", "L3"], [[watts(plan.grid_w), ...["l1", "l2", "l3"].map(phase => watts(plan.phase_w[phase]))]]));
@@ -721,16 +722,16 @@ class Lahems2BatteryPanel extends HTMLElement {
       if (!result?.samples) continue;
       const card = element("article", null, "review-card");
       card.append(element("strong", device.name),
-        element("p", this.t("quarters_mean_absolute_error_percentage_points", "{count} quarters · Mean absolute error {error} percentage points", {count: result.samples, error: format.format(result.mae_pp)})));
+        element("p", this.t("quarters_mean_absolute_error_percentage_points", "Quarters: {count}\nMean absolute error: {error} percentage points", {count: result.samples, error: format.format(result.mae_pp)}), "lines"));
       const target = next?.battery_power_w?.[device.index];
       const raw = soc(next?.battery_end_soc_percent?.[device.index]);
       const learned = target ? result.learning[target > 0 ? "charge" : "discharge"] : null;
       if (raw != null && learned?.correction_pp != null) {
         const adjusted = Math.max(0, Math.min(100, raw + learned.correction_pp));
-        card.append(element("p", this.t("next_quarter_model_calibrated_estimate", "Next quarter · Model {model} · Calibrated estimate {estimate}", {model: percent(raw), estimate: percent(adjusted)})));
+        card.append(element("p", this.t("next_quarter_model_calibrated_estimate", "Next quarter\nModel: {model}\nCalibrated estimate: {estimate}", {model: percent(raw), estimate: percent(adjusted)}), "lines"));
       }
       const samples = result.learning.charge.samples + result.learning.discharge.samples;
-      card.append(element("p", this.t("calibration_samples", "{count} comparable quarters · At least 8 per direction are needed to calibrate.", {count: samples}), "muted"),
+      card.append(element("p", this.t("calibration_samples", "Comparable quarters: {count}\nAt least 8 per direction are needed to calibrate.", {count: samples}), "muted lines"),
         table([this.t("quarter_ended", "Quarter ended"), this.t("forecast", "Forecast"), this.t("measured", "Measured"), this.t("error_pp", "Error (pp)")], result.recent.map(row => [
           at(row.end), percent(row.forecast_soc), percent(row.actual_soc),
           `${row.error_pp > 0 ? "+" : ""}${format.format(row.error_pp)}`,
@@ -774,7 +775,7 @@ class Lahems2BatteryPanel extends HTMLElement {
         [Math.max(now, Date.parse(slot.start)), soc(slot.start_soc_percent)],
         [Date.parse(slot.end), soc(slot.end_soc_percent)],
       ]) : intervals.map(slot => [Date.parse(slot.end), soc(slot.battery_end_soc_percent?.[device.index])]);
-      series.push({name: this.t("device_expected", "{name} expected · {source}", {name: device.name, source: external ? this.t("device_schedule", "Device schedule") : "LAHEMS2"}),
+      series.push({name: this.t("device_expected", "{name} expected ({source})", {name: device.name, source: external ? this.t("device_schedule", "Device schedule") : "LAHEMS2"}),
         color: device.color, dashed: true, values: expected});
     }
     const tariffIds = data.tariff_entity_ids ?? {};
@@ -812,7 +813,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       shape("text", {x: left, y: 13}, this.t("charge", "Charge")),
       shape("text", {x: (left + x(now)) / 2, y: 33, "text-anchor": "middle", class: "period"}, this.t("past", "Past")),
       shape("text", {x: (x(now) + right) / 2, y: 33, "text-anchor": "middle", class: "period"}, this.t("outlook", "Outlook")));
-    if (priceNumbers.length) chart.append(shape("text", {x: right, y: 13, "text-anchor": "end"}, this.t("price_ct_kwh", "Price · ct/kWh")));
+    if (priceNumbers.length) chart.append(shape("text", {x: right, y: 13, "text-anchor": "end"}, this.t("price_ct_kwh", "Price (ct/kWh)")));
     for (const tick of [0, 25, 50, 75, 100]) {
       chart.append(shape("line", {x1: left, x2: right, y1: y(tick), y2: y(tick), class: "guide"}),
         shape("text", {x: left - 5, y: y(tick) + 4, "text-anchor": "end"}, `${tick}%`));
@@ -861,7 +862,7 @@ class Lahems2BatteryPanel extends HTMLElement {
 
     const heading = element("div", null, "chart-header");
     const title = element("div");
-    title.append(element("h2", this.t("battery_outlook", "Battery outlook")), element("p", "5 hours of history · 19 hours ahead", "muted"));
+    title.append(element("h2", this.t("battery_outlook", "Battery outlook")), element("p", this.t("outlook_range", "History: 5 hours\nAhead: 19 hours"), "muted lines"));
     const strategies = element("div", null, "group");
     strategies.setAttribute("role", "group");
     strategies.setAttribute("aria-label", this.t("lahems2_plan_preview", "LAHEMS2 plan preview"));
@@ -898,7 +899,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.chartPlot.replaceChildren(...(plotted.length ? [legend, chart] : [empty]),
       ...(power ? [power.chart, power.legend] : []));
     this.timeline.hidden = this.readingValues.hidden = !plotted.length && !power;
-    this.planNote.textContent = (external ? scheduleNote : planNote).filter(Boolean).join(" · ");
+    this.planNote.textContent = (external ? scheduleNote : planNote).filter(Boolean).join("\n");
     this.updateInspection();
   }
 
@@ -912,7 +913,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     const bottom = 95;
     const chart = shape("svg", {class: "chart power-chart", viewBox: `0 0 ${width} 122`, role: "img",
       "aria-label": this.t("power_chart_description", "Expected battery power in kilowatts. Positive means charging, negative means discharging. The band shows system mode.")});
-    chart.append(shape("text", {x: left, y: 13}, this.t("battery_power_kw", "Battery power · kW")),
+    chart.append(shape("text", {x: left, y: 13}, this.t("battery_power_kw", "Battery power (kW)")),
       shape("rect", {class: "forecast", x: x(now), y: top, width: right - x(now), height: bottom - top}),
       shape("line", {class: "guide", x1: left, x2: right, y1: center, y2: center}),
       shape("line", {class: "now", x1: x(now), x2: x(now), y1: top, y2: bottom}));
@@ -931,7 +932,7 @@ class Lahems2BatteryPanel extends HTMLElement {
         const bar = shape("rect", {x: start, width: barWidth, y: net > 0 ? center - height : center,
           height: Math.max(1, height), fill: color, stroke: color, "stroke-width": known < total ? 1 : 0,
           class: known < total ? "partial" : ""});
-        bar.append(shape("title", {}, this.t("w_batteries", "{power} W · {known}/{total} batteries", {power: format.format(net), known, total})));
+        bar.append(shape("title", {}, this.t("w_batteries", "{power} W\n{known}/{total} batteries", {power: format.format(net), known, total})));
         chart.append(bar);
       }
       const marker = shape("rect", {x: start, width: barWidth, y: 103, height: 12, class: `mode-band ${modeClass(row.mode)}`});
@@ -999,18 +1000,18 @@ class Lahems2BatteryPanel extends HTMLElement {
     if (forecast) {
       const watts = value => `${format.format(value)} W`;
       const scope = powerSummary(selected.map(index => forecast.powers[index]));
-      const coverage = scope.known < scope.total ? " · " + this.t("scheduled", "{known}/{total} scheduled", {known: scope.known, total: scope.total}) : "";
-      detail.push(element("div", `${clock.format(forecast.start)}–${clock.format(forecast.end)} · ${external ? this.t("device_schedules", "Device schedules") : this.t("simulated", "Simulated")} · ${this.modeLabel(forecast.mode)}`));
+      const coverage = scope.known < scope.total ? "\n" + this.t("scheduled", "{known}/{total} scheduled", {known: scope.known, total: scope.total}) : "";
+      detail.push(element("div", `${clock.format(forecast.start)}–${clock.format(forecast.end)}\n${external ? this.t("device_schedules", "Device schedules") : this.t("simulated", "Simulated")}\n${this.t("mode_value", "Mode: {mode}", {mode: this.modeLabel(forecast.mode)})}`, "lines"));
       if (scope.net != null) detail.push(element("div",
-        this.t("charge_discharge", "{label} {net} · Charge {charge} · Discharge {discharge}{coverage}", {label: coverage ? this.t("known_subtotal", "Known subtotal") : this.t("net_battery_power", "Net battery power"), net: watts(scope.net), charge: watts(scope.charge), discharge: watts(scope.discharge), coverage})));
+        this.t("charge_discharge", "{label}: {net}\nCharge: {charge}\nDischarge: {discharge}{coverage}", {label: coverage ? this.t("known_subtotal", "Known subtotal") : this.t("net_battery_power", "Net battery power"), net: watts(scope.net), charge: watts(scope.charge), discharge: watts(scope.discharge), coverage}), "lines"));
       for (const index of selected) {
         const value = forecast.powers[index];
-        detail.push(element("div", `${fleet[index].name} · ${value == null ? this.t("schedule_unavailable", "Schedule unavailable") : watts(value)}`));
+        detail.push(element("div", `${fleet[index].name}: ${value == null ? this.t("schedule_unavailable", "Schedule unavailable") : watts(value)}`));
       }
       if (forecast.grid != null) {
         const direction = forecast.grid < 0 ? this.t("export_direction", "export") : forecast.grid > 0 ? this.t("import_direction", "import") : this.t("balanced_direction", "balanced");
         const kwh = Math.abs(forecast.grid) * (forecast.end - forecast.start) / 3_600_000_000;
-        detail.push(element("div", this.t("grid_kwh", "{source} grid {direction} · {power} · {energy} kWh", {source: external ? this.t("estimated", "Estimated") : this.t("simulated", "Simulated"), direction, power: watts(Math.abs(forecast.grid)), energy: format.format(kwh)})));
+        detail.push(element("div", this.t("grid_kwh", "{source} grid {direction}: {power}\nEnergy: {energy} kWh", {source: external ? this.t("estimated", "Estimated") : this.t("simulated", "Simulated"), direction, power: watts(Math.abs(forecast.grid)), energy: format.format(kwh)}), "lines"));
       }
     } else if (time >= now) {
       detail.push(element("div", this.t("missing_quarter", "No battery-power forecast for this quarter"), "muted"));

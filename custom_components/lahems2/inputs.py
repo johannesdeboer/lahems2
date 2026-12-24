@@ -326,7 +326,7 @@ class Inputs:
         names = self.battery_names(profile.get(BATTERIES, []))
         for index, name in enumerate(names, 1):
             for role in BATTERY_ROLES.values():
-                readings[f"Battery {index} · {role.label}"]["display_name"] = f"{name} · {role.label}"
+                readings[f"Battery {index} · {role.label}"]["display_name"] = f"{role.label} ({name})"
         active = active_temperature(readings[ROLES[PRIMARY].label], readings[ROLES[BACKUP].label])
         schedule = readings[ROLES["ev_schedule"].label]
         schedule_state = self.hass.states.get(schedule["entity_id"]) if schedule["usable"] else None

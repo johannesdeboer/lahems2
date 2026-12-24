@@ -4,7 +4,7 @@ title: Store the profile in one place with a migration
 executor: claude
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 only: claude
 depends_on: [T-031]

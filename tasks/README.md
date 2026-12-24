@@ -13,7 +13,7 @@ backlog → ready → in-progress → review → done (file moves to tasks/done/
                         ▼  │ (limit reset)
               waiting-for-limit
                         │
-                        └→ escalate (2 failed attempts, or blocked) → picked up by Claude
+                        └→ escalate (2 failed attempts, or blocked) → next agent: local, codex, claude
 ```
 
 - **backlog**: written but not scheduled; usually a later phase.
@@ -26,11 +26,16 @@ backlog → ready → in-progress → review → done (file moves to tasks/done/
 | Executor | Who | Gets |
 | --- | --- | --- |
 | `claude` | Claude Code (cloud project or CLI in CloudCLI) | multi-file code, HA internals, Live Mode safety, panels, reviews |
-| `codex` | Codex CLI in CloudCLI | scoped code tasks when Claude is at its limit |
+| `codex` | Codex CLI in CloudCLI | scoped code tasks too big for a local model, or that need the web |
 | `chatgpt` | ChatGPT Project | specs, research, docs drafts (`scout` tasks); Johannes commits the result |
 | `local` | Aider + local model, LLearner by default, GamePC when on | routine work a test can verify |
 | `local-llearner` / `local-gamepc` | pinned to one machine | when a task needs that machine |
 | `johannes` | the owner | decisions, hardware tests, merges, releases |
+
+`executor` is a starting point. `pcoord divide lahems2` on the coordinator proposes the cheapest agent
+that can do each open task, and applies it with `--apply`. To keep work local, list few files: a task that
+touches one panel fits a local model, one that touches two panels doesn't. Live Mode code and settings
+migrations get `only: claude`.
 
 ## Tools
 

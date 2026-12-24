@@ -10,6 +10,10 @@ depends_on: []           # task ids that must be done first
 files: []                # existing files (or folders, ending in /) the executor may edit
 new_files: []            # files the executor may create
 context: []              # docs/CONTEXT.md section headings to read
+# Optional, read by the coordinator when it divides and checks the work:
+# only: claude           # no other agent may do this (Live Mode code, settings migrations)
+# web: true              # needs to look things up online, so not for a local model
+# check: "! grep -n 'x' custom_components/lahems2/y.js"   # must also pass before a PR opens
 attempts: 0              # failed CI runs; at 2 a local task escalates
 ---
 ## Goal

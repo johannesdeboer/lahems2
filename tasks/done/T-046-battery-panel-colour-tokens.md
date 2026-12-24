@@ -4,7 +4,7 @@ title: Move the batteries panel's chart colours to CSS custom properties
 executor: local
 size: S
 phase: 3
-status: review
+status: done
 shape: ship
 depends_on: [T-042]
 files: [custom_components/lahems2/battery-panel.js]

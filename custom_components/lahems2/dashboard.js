@@ -18,6 +18,14 @@ const STYLES = `
     display: block; height: 100%; overflow: auto;
     color: var(--primary-text-color, #172421);
     background: var(--primary-background-color, #f2f5f3);
+    --energy-house-color: #6b7b99;
+    --energy-solar-color: #d7a72b;
+    --energy-grid-import-color: #466bc7;
+    --energy-grid-export-color: #2b9689;
+    --energy-ev-color: #8268c8;
+    --energy-battery-in-color: #00897b;
+    --energy-battery-out-color: #d4622f;
+    --energy-heat-color: #8268c8;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -688,12 +696,12 @@ class Lahems2Overview extends HTMLElement {
 
   renderFlowTimeline(rows, choose) {
     const lanes = [
-      [this.t("house", "House"), "#6b7b99", "#6b7b99", row => row.household_demand_w],
-      [this.t("solar_pv", "Solar PV"), "#d7a72b", "#d7a72b", row => row.pv_power_w],
-      [this.t("grid", "Grid"), "#466bc7", "#2b9689", row => row.proposed_grid_w],
-      [this.t("ev", "EV"), "#8268c8", "#dc8450", row => row.ev_power_w],
+      [this.t("house", "House"), "var(--energy-house-color)", "var(--energy-house-color)", row => row.household_demand_w],
+      [this.t("solar_pv", "Solar PV"), "var(--energy-solar-color)", "var(--energy-solar-color)", row => row.pv_power_w],
+      [this.t("grid", "Grid"), "var(--energy-grid-import-color)", "var(--energy-grid-export-color)", row => row.proposed_grid_w],
+      [this.t("ev", "EV"), "var(--energy-ev-color)", "var(--energy-ev-color)", row => row.ev_power_w],
       ...rows[0].battery_power_w.map((_, index) => [
-        this.t("battery_number", "Battery {number}", {number: index + 1}), "#8268c8", "#dc8450", row => row.battery_power_w[index],
+        this.t("battery_number", "Battery {number}", {number: index + 1}), "var(--energy-battery-in-color)", "var(--energy-battery-out-color)", row => row.battery_power_w[index],
       ]),
     ];
     const timeline = element("div", undefined, "flow-timeline");

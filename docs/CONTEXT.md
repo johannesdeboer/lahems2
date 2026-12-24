@@ -17,6 +17,9 @@ top-level folder.
   (`pytest-cov` is in `requirements-test.txt`). Use the directory: a dotted module such
   as `--cov=custom_components.lahems2` imports the integration before the HA test
   plugin starts and crashes in `dbus_fast`.
+- Test run: `python scripts/test_run.py` starts a real, throwaway Home Assistant with made-up
+  sensors, completes setup, opens the overview and batteries panels and saves screenshots and
+  `report.md`. Exit code 1 means a check failed. Its docstring says how to install the browser.
 - Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
 - Lint and format checks: `pre-commit run --all-files` (`.pre-commit-config.yaml`: ruff
   lint, codespell, prettier check on `.github/` and `docs/`, YAML and whitespace hooks).

@@ -56,6 +56,13 @@ project files, and upload the pack for a task. Its answer becomes a file in the
 repo (a spec in `docs/specs/`, a brand profile, or a patch) that you commit on the
 task branch.
 
+## Checking the whole project
+
+Run a check task (such as T-034) after each phase, or whenever you want to know where the project
+stands. Its PR holds a report and draft tasks (`backlog`). Delete the drafts you don't want, then
+merge. For the next check, copy the task file to a new number. Its goal and steps fit any project;
+only the test-run command and the plan it names belong to LAHEMS2.
+
 ## Numbering
 
 T-001 to T-009 phase 0, T-010 to T-029 phase 1, T-030 to T-039 phase 2,

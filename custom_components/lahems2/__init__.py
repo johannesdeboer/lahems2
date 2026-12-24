@@ -49,6 +49,17 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     return True
 
 
+async def async_migrate_entry(hass: HomeAssistant, entry: Lahems2ConfigEntry) -> bool:
+    """Move the profile that version 1 options flows saved in options into data."""
+    if entry.version > 2:
+        return False
+    if entry.version == 1:
+        hass.config_entries.async_update_entry(
+            entry, data=dict(entry.options or entry.data), options={}, version=2
+        )
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: Lahems2ConfigEntry) -> bool:
     """Set up read-only entities and register the dashboard in the sidebar."""
     coordinator = SnapshotCoordinator(hass, entry)
@@ -56,7 +67,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: Lahems2ConfigEntry) -> b
     await coordinator.battery_recorder.async_load()
     coordinator.start()
     await hass.config_entries.async_forward_entry_setups(entry, _PLATFORMS)
-    profile = entry.options or entry.data
+    profile = entry.data
     hide_legacy = (profile.get(SETTINGS, {}).get(HIDE_LEGACY_DASHBOARDS, False)
                    and frontend.async_panel_exists(hass, LOVELACE_DASHBOARD_PATH))
     version = (await async_get_integration(hass, DOMAIN)).version

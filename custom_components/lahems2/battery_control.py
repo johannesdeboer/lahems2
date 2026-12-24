@@ -148,7 +148,7 @@ async def websocket_battery_mode(hass, connection, msg):
         if (runtime.fleet_lease or now) > now:
             connection.send_error(msg["id"], "busy", "A fleet request may still be active.")
             return
-        profile = (entries[0].options or entries[0].data) if len(entries) == 1 else {}
+        profile = entries[0].data if len(entries) == 1 else {}
         if not live_mode_enabled(profile):
             connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to send commands.")
             return

@@ -1,5 +1,6 @@
 """Cover the setup and Configure branches that the milestone scenarios skip."""
 
+from copy import deepcopy
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -143,6 +144,7 @@ async def test_energy_import_skips_unchanged_and_vanished_sources(hass, househol
     solar = "sensor.solar_power"
     hass.states.async_set(solar, "500", {"device_class": "power", "unit_of_measurement": "W"})
     entry = add_entry(hass, {PRIMARY: UNASSIGNED, "grid_meter": GRID})
+    saved = deepcopy(dict(entry.data))
     manager = hass.config_entries.options
     prefs = {"energy_sources": [{"type": "grid", "stat_rate": GRID}, {"type": "solar", "stat_rate": solar}]}
     with energy_prefs(**prefs):
@@ -157,7 +159,7 @@ async def test_energy_import_skips_unchanged_and_vanished_sources(hass, househol
         result = await submit(manager, result, "energy_import", {"sections": ["solar"]})
         assert result["errors"] == {"sections": "invalid_source"}
     manager.async_abort(result["flow_id"])
-    assert not entry.options
+    assert entry.data == saved
 
 
 async def test_heating_source_offers_energy_meters_and_checks_choices(hass, household):
@@ -202,13 +204,14 @@ async def test_grid_solar_and_wood_stove_sections(hass, household):
         result = await choose(manager, entry, "solar")
         result = await submit(manager, result, "solar", {"pv_power": [solar]})
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert [binding["entity_id"] for binding in entry.options[BINDINGS]["pv_power"]] == [solar]
+    assert [binding["entity_id"] for binding in entry.data[BINDINGS]["pv_power"]] == [solar]
 
 
 async def test_meter_steps_reject_duplicates_and_return_to_edit(hass, household):
     net = "sensor.phase_net_power"
     hass.states.async_set(net, "100", {"device_class": "power", "unit_of_measurement": "W"})
     entry = add_entry(hass, {"grid_meter": GRID})
+    saved = deepcopy(dict(entry.data))
     manager = hass.config_entries.options
     with energy_prefs():
         result = await choose(manager, entry, "phase_meter_device")
@@ -231,7 +234,7 @@ async def test_meter_steps_reject_duplicates_and_return_to_edit(hass, household)
         })
         assert result["errors"] == {"backup_grid_meter": "required_entity"}
     manager.async_abort(result["flow_id"])
-    assert not entry.options
+    assert entry.data == saved
 
 
 async def test_pellet_source_rejects_unknown_device(hass, household):
@@ -254,7 +257,7 @@ async def test_fleet_dispatch_is_saved_and_removed(hass):
     hass.states.async_set(ready, "on")
     result = await submit(manager, result, "fleet_dispatch", {"enabled": True, "script": script, "ready": ready})
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert {key: binding["entity_id"] for key, binding in entry.options[SETTINGS][FLEET].items()} == {
+    assert {key: binding["entity_id"] for key, binding in entry.data[SETTINGS][FLEET].items()} == {
         "script": script, "ready": ready,
     }
 
@@ -262,7 +265,7 @@ async def test_fleet_dispatch_is_saved_and_removed(hass):
     assert suggested(result)["enabled"] is True
     result = await submit(manager, result, "fleet_dispatch", {"enabled": False})
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert FLEET not in entry.options[SETTINGS]
+    assert FLEET not in entry.data[SETTINGS]
 
 
 async def test_battery_sections_add_from_storage_and_edit(hass, household):
@@ -291,7 +294,7 @@ async def test_battery_sections_add_from_storage_and_edit(hass, household):
             **BATTERY, "battery_power": "sensor.battery_power", "capacity": 7,
         })
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert [battery["capacity"] for battery in entry.options[BATTERIES]] == [7]
+    assert [battery["capacity"] for battery in entry.data[BATTERIES]] == [7]
 
 
 async def test_battery_control_without_batteries_aborts(hass):
@@ -344,7 +347,7 @@ async def test_battery_controller_validates_entities_and_modes(hass, household):
     assert result["errors"] == {"base": "control_modes_conflict"}
     result = await submit(manager, result, "battery_control_modes", {"pause": "idle", "nom": "meter"})
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options[BATTERIES][0][CONTROL]["modes"] == {"pause": "idle", "nom": "meter"}
+    assert entry.data[BATTERIES][0][CONTROL]["modes"] == {"pause": "idle", "nom": "meter"}
 
     result = await choose(manager, entry, "battery_control")
     result = await submit(manager, result, "battery_control", {"battery_slot": "1"})
@@ -360,5 +363,5 @@ async def test_battery_controller_validates_entities_and_modes(hass, household):
     result = await submit(manager, result, "battery_control", {"battery_slot": "0"})
     result = await submit(manager, result, "battery_controller", {"enabled": False})
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    control = entry.options[BATTERIES][0][CONTROL]
+    control = entry.data[BATTERIES][0][CONTROL]
     assert control["enabled"] is False and control["modes"] == {"pause": "idle", "nom": "meter"}

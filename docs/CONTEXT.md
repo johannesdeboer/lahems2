@@ -47,7 +47,8 @@ report_missing, multiple, numeric, freshness_setting). Role groups: `ZONE_ROLES`
 `PHASE_METER_ROLES`, `BACKUP_METER_ROLES`, merged into `ROLES`; batteries use
 `BATTERY_ROLES`. Profile keys: `AREA`, `BINDINGS`, `BATTERIES`, `SETTINGS`.
 Mode helpers: `live_mode_enabled(profile)`, `operating_mode_label(profile)`.
-The profile is read as `entry.options or entry.data` everywhere.
+The profile lives only in `entry.data` (entry version 2); `entry.options` stays empty.
+`async_migrate_entry` moves a version 1 profile from `options` into `data`.
 `inputs.input_bindings(profile)` yields every (key, label, role, binding, battery index).
 
 ## Inputs and readings
@@ -120,9 +121,10 @@ survives a restart. The options step `operating_mode` goes through
 
 `config_flow.py` (about 1,100 lines). `_Wizard` mixin holds every step;
 `Lahems2ConfigFlow` (initial setup) and `Lahems2OptionsFlow`
-(`OptionsFlowWithReload`, a menu of sections: temperature, heating, pellet stove,
+(`OptionsFlow`, a menu of sections: temperature, heating, pellet stove,
 grid and tariffs, solar, EV, home batteries, operating mode, Energy sources).
-Step ids and field labels are in `translations/en.json` under `config` and
+The options flow's `_finish` writes the profile to `entry.data` and schedules a
+reload. Step ids and field labels are in `translations/en.json` under `config` and
 `options`. Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
 Tests: `tests/test_milestone.py` drives the flows with a real HA test instance;
 `tests/test_config_flow.py` covers the error branches (99%) and reuses its helpers.

@@ -4,7 +4,7 @@ title: Replace middle-dot meta strings and the check-mark symbol
 executor: local
 size: M
 phase: 3
-status: escalate
+status: backlog
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/battery-panel.js, custom_components/lahems2/meter-panel.js, custom_components/lahems2/fleet-test-panel.js, custom_components/lahems2/inputs.py]
@@ -30,9 +30,3 @@ Wait for the Phase 3 visual direction (docs/specs/ui.md) before starting.
 ## Log
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
-- 2026-12-23: Escalated before implementation. The required Phase 3 visual direction is missing locally and on next (66bdadb). Please provide the spec or waive the prerequisite.
-
-```text
-$ ls docs/specs/ui.md
-ls: cannot access 'docs/specs/ui.md': No such file or directory
-```

@@ -4,7 +4,7 @@ title: Move the overview's chart colours to CSS custom properties
 executor: local
 size: S
 phase: 3
-status: backlog
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/dashboard.js]

@@ -4,7 +4,7 @@ title: "Phase 2 check: compare the project with its plan and test-run it"
 executor: claude
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [tasks/, README.md]

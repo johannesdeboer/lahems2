@@ -4,7 +4,7 @@ title: Replace middle-dot meta strings in the overview and batteries panels
 executor: local
 size: M
 phase: 3
-status: review
+status: done
 shape: ship
 check: "! grep -n ' · ' custom_components/lahems2/dashboard.js custom_components/lahems2/battery-panel.js"
 depends_on: []

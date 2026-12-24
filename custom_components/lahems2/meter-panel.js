@@ -43,6 +43,7 @@ class MeterCheckPanel extends HTMLElement {
         .sensor { overflow-wrap: anywhere; }
         small { display: block; color: var(--secondary-text-color); }
         .value { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+        .lines { white-space: pre-line; }
         .status { font-size: 12px; }
         .ready { color: var(--success-color, #2e7d32); }
         .wait { color: var(--warning-color, #9d6100); }
@@ -70,7 +71,7 @@ class MeterCheckPanel extends HTMLElement {
       </style>
       <main>
         <h1>Check readings</h1>
-        <p id="meter">Connecting to Home Assistant…</p>
+        <p id="meter" class="lines">Connecting to Home Assistant…</p>
         <table aria-label="Live grid readings" hidden>
           <thead><tr><th>Phase</th><th>Sensor</th><th>Value</th><th>Last report</th></tr></thead>
         </table>
@@ -157,7 +158,7 @@ class MeterCheckPanel extends HTMLElement {
     const count = snapshot.readings.filter((row) => row.received).length;
     const total = snapshot.readings.length;
     this.shadowRoot.getElementById("meter").textContent = total
-      ? `${snapshot.meter} · ${count} of ${total} sensors reporting`
+      ? `Meter: ${snapshot.meter}\nSensors reporting: ${count} of ${total}`
       : "No backup sensors selected. Continue to disable backup failover.";
 
     for (const body of Array.from(this.table.tBodies)) body.remove();
@@ -174,7 +175,7 @@ class MeterCheckPanel extends HTMLElement {
         const sensor = element("td", row.entity_name || row.entity_id, "sensor");
         if (row.entity_name) sensor.append(element("small", row.entity_id));
         const report = element("td");
-        const status = row.received ? "✓ Live" : row.usable ? "Waiting for update" : row.status;
+        const status = row.received ? "Live" : row.usable ? "Waiting for update" : row.status;
         const age = element("small", ageLabel(row.age_seconds));
         if (row.last_reported) age.title = new Date(row.last_reported).toLocaleString();
         report.append(element("span", status, `status ${row.received ? "ready" : "wait"}`), age);

@@ -4,7 +4,7 @@ title: Replace middle-dot meta strings in the meter and fleet-test panels
 executor: local
 size: S
 phase: 3
-status: backlog
+status: done
 shape: ship
 check: "! grep -nE ' · |✓' custom_components/lahems2/meter-panel.js custom_components/lahems2/fleet-test-panel.js"
 depends_on: []
@@ -35,3 +35,4 @@ Wait for the Phase 3 visual direction (docs/specs/ui.md) before starting.
 ## Log
 
 - 2026-12-24: split off from T-041 so a local model can hold it (claude).
+- 2026-12-24: Used the T-041 guidance while docs/specs/ui.md is absent. Split five summaries into labelled lines and used plain Live text. Grep, Node syntax and rendering checks, and all 158 tests passed.

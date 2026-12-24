@@ -26,6 +26,10 @@ grep -nE '#[0-9a-fA-F]{6}' on custom_components/lahems2/battery-panel.js finds h
 
 Token names and values come from docs/specs/ui.md (Phase 3).
 
+## Insights
+
+- 2026-12-24, from T-041: `docs/specs/ui.md` does not exist yet, and no open task creates it. The owner has to supply it or waive the wait before token names can come from it.
+
 ## Log
 
 - 2026-12-24: split off from T-042 so a local model can hold it (claude).

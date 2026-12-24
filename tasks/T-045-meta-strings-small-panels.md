@@ -28,6 +28,10 @@ python -c "import homeassistant; import pytest; raise SystemExit(pytest.main())"
 
 Wait for the Phase 3 visual direction (docs/specs/ui.md) before starting.
 
+## Insights
+
+- 2026-12-24, from T-041: Reuse the approach from T-041: join facts with "\n", add `.lines { white-space: pre-line; }`, and put units in brackets for SVG labels. `docs/specs/ui.md` still does not exist.
+
 ## Log
 
 - 2026-12-24: split off from T-041 so a local model can hold it (claude).

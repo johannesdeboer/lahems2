@@ -19,6 +19,7 @@ def _load(name):
 
 tasks = _load("tasks")
 release_notes = _load("release_notes")
+test_run = _load("test_run")
 
 
 def test_every_task_file_is_valid():
@@ -119,3 +120,8 @@ def test_manifest_version_has_a_changelog_section():
     version = release_notes.manifest_version()
     release_notes.is_prerelease(version)
     release_notes.changelog_section(version, (ROOT / "CHANGELOG.md").read_text(encoding="utf-8"))
+
+
+def test_run_reports_internal_names_but_not_entity_ids():
+    shown = "Data status\ncheck_inputs\nsensor.grid_power is stale\nZero grid"
+    assert test_run.raw_keys(shown) == ["check_inputs"]

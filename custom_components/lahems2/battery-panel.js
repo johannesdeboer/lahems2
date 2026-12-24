@@ -1,4 +1,6 @@
-const PALETTE = ["#218c82", "#9d5bd0", "#ca692b", "#3974cc", "#c34679"];
+const PALETTE = [
+  "var(--battery-1)", "var(--battery-2)", "var(--battery-3)", "var(--battery-4)", "var(--battery-5)",
+];
 const HOUR = 3600000;
 const QUARTER = HOUR / 4;
 const SVG = "http://www.w3.org/2000/svg";
@@ -128,7 +130,20 @@ class Lahems2BatteryPanel extends HTMLElement {
     const styles = element("style", `
       :host {
         display: block; height: 100%; overflow: auto;
-        color: var(--primary-text-color, #17252d); background: var(--primary-background-color, #f3f6f7);
+        color: var(--primary-text-color, #17252d); background: var(--panel-background);
+        --panel-background: var(--primary-background-color, #f3f6f7);
+        --charge: var(--energy-battery-in-color, #00897b);
+        --discharge: var(--energy-battery-out-color, #d4622f);
+        --buy: var(--energy-grid-import-color, #466bc7);
+        --sell: var(--energy-grid-export-color, #2b9689);
+        --max-buy: color-mix(in srgb, var(--buy) 70%, black);
+        --max-sell: color-mix(in srgb, var(--sell) 70%, black);
+        --mixed: color-mix(in srgb, var(--buy), var(--sell));
+        --battery-1: var(--charge);
+        --battery-2: var(--energy-ev-color, #8268c8);
+        --battery-3: var(--discharge);
+        --battery-4: var(--energy-house-color, #6b7b99);
+        --battery-5: var(--energy-solar-color, #d7a72b);
         --surface: var(--card-background-color, white);
         --line: var(--divider-color, #dde5e8);
         --muted: var(--secondary-text-color, #53676f);
@@ -194,11 +209,11 @@ class Lahems2BatteryPanel extends HTMLElement {
       .power-chart .partial { opacity: .5; stroke-dasharray: 2 2; }
       .mode-idle { --ink: var(--muted); }
       .mode-nom { --ink: var(--accent); }
-      .mode-buy { --ink: #3974cc; }
-      .mode-max-buy { --ink: #153f85; }
-      .mode-sell { --ink: #ca692b; }
-      .mode-max-sell { --ink: #973a13; }
-      .mode-mixed { --ink: #9d5bd0; }
+      .mode-buy { --ink: var(--buy); }
+      .mode-max-buy { --ink: var(--max-buy); }
+      .mode-sell { --ink: var(--sell); }
+      .mode-max-sell { --ink: var(--max-sell); }
+      .mode-mixed { --ink: var(--mixed); }
       .mode-unknown { --ink: var(--line); }
       .power-chart .mode-band { fill: var(--ink); }
       .legend, .reading-values { display: flex; gap: 8px 16px; flex-wrap: wrap; }
@@ -219,7 +234,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       .control-notes { margin-top: 8px; font-size: 12px; }
       summary { cursor: pointer; font-weight: 550; }
       .phase-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 12px 0; }
-      .phase { background: var(--primary-background-color, #f3f6f7); border-radius: 9px; padding: 9px; }
+      .phase { background: var(--panel-background); border-radius: 9px; padding: 9px; }
       .phase b, .phase span { display: block; font-size: 12px; overflow-wrap: anywhere; }
       .phase p { font-size: 14px; font-weight: 650; margin: 3px 0; }
       .coordination-page { display: grid; gap: 14px; }
@@ -780,8 +795,8 @@ class Lahems2BatteryPanel extends HTMLElement {
     }
     const tariffIds = data.tariff_entity_ids ?? {};
     const prices = [
-      [this.t("buy_price", "Buy price"), tariffIds.import, "import_price", "#bf8312"],
-      [this.t("sell_price", "Sell price"), tariffIds.export, "export_price", "#9d5bd0"],
+      [this.t("buy_price", "Buy price"), tariffIds.import, "import_price", "var(--buy)"],
+      [this.t("sell_price", "Sell price"), tariffIds.export, "export_price", "var(--sell)"],
     ].map(([name, entity, field, color]) => ({
       name, color, price: true, step: true,
       values: pricePoints(states[entity], external ? plan.intervals ?? [] : intervals, field, start, end, now),
@@ -928,7 +943,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       const barWidth = x(Math.min(row.end, end)) - start;
       if (net != null) {
         const height = Math.abs(net) * (center - top) / scale;
-        const color = net < 0 ? "#ca692b" : "#218c82";
+        const color = net < 0 ? "var(--discharge)" : "var(--charge)";
         const bar = shape("rect", {x: start, width: barWidth, y: net > 0 ? center - height : center,
           height: Math.max(1, height), fill: color, stroke: color, "stroke-width": known < total ? 1 : 0,
           class: known < total ? "partial" : ""});

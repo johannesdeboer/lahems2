@@ -413,6 +413,7 @@ async def test_setup_and_edit_in_shadow_mode(hass, household, with_relay):
         assert (RELAY in entry.data[BINDINGS]) == with_relay
         if with_relay:
             assert attrs["roles"]["Battery 1 · Measured power"]["reading"] == "-120"
+            assert " · " not in attrs["roles"]["Battery 1 · Measured power"]["display_name"]
             assert attrs["roles"]["Measured EV power"]["reading"] == "800"
 
         options = hass.config_entries.options

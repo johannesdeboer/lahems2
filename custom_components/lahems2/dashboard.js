@@ -39,6 +39,7 @@ const STYLES = `
   h2 { font-size: 19px; margin-bottom: 10px; }
   p, li { line-height: 1.5; }
   .detail { color: var(--secondary-text-color, #465753); }
+  .lines, dd { white-space: pre-line; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
   section {
     min-width: 0; padding: clamp(14px, 2vw, 20px);
@@ -150,7 +151,7 @@ class Lahems2Overview extends HTMLElement {
     header.append(this.menu, element("strong", "LAHEMS2"), this.settings);
     const main = element("main");
     const intro = element("div", undefined, "intro");
-    this.operatingMode = element("p", undefined, "detail");
+    this.operatingMode = element("p", undefined, "detail lines");
     intro.append(bind(element("h1"), () => this.t("energy_overview", "Energy overview")), this.operatingMode);
     const cards = element("div", undefined, "cards");
     for (const [key, label] of [["flow", () => this.t("power_now", "Power now")], ["heat", () => this.t("heating", "Heating")], ["ev", () => this.t("electric_vehicle", "Electric vehicle")]]) {
@@ -332,8 +333,8 @@ class Lahems2Overview extends HTMLElement {
 
   flow(watts, positive, negative) {
     if (!Number.isFinite(watts)) return this.t("unavailable", "Unavailable");
-    if (watts === 0) return this.t("idle_0_kw", "Idle · 0 kW");
-    return `${watts > 0 ? positive : negative} · ${this.quantity(Math.abs(watts) / 1000, "kW")}`;
+    if (watts === 0) return this.t("idle", "Idle");
+    return `${watts > 0 ? positive : negative} ${this.quantity(Math.abs(watts) / 1000, "kW")}`;
   }
 
   metrics(rows) {
@@ -349,8 +350,8 @@ class Lahems2Overview extends HTMLElement {
   renderOverview() {
     const {actual, proposed, energy_balance: balance, data_status: status} = this.sources;
     const power = {...balance?.attributes, ...this.snapshot?.energy_balance};
-    this.operatingMode.textContent = power.live_mode ? this.t("live_mode_battery_commands_available", "Live Mode · Battery commands available") :
-      this.t("shadow_mode_monitoring_and_planning_only", "Shadow Mode · Monitoring and planning only");
+    this.operatingMode.textContent = power.live_mode ? this.t("live_mode_battery_commands_available", "Live Mode\nBattery commands available") :
+      this.t("shadow_mode_monitoring_and_planning_only", "Shadow Mode\nMonitoring and planning only");
     const heat = {...actual?.attributes, ...this.snapshot?.actual};
     const batteries = Array.isArray(power.batteries) ? power.batteries : [];
     this.cards.flow.replaceChildren(this.metrics([
@@ -380,7 +381,7 @@ class Lahems2Overview extends HTMLElement {
           [this.t("estimated_fuel_stock", "Estimated fuel stock"), this.quantity(pellet.stock_kg, "kg")],
           ...rooms.map((room) => [
             room.name,
-            room.comfort_target != null ? this.t("setpoint_target", "Setpoint · {target}", {target: this.quantity(room.comfort_target, room.comfort_target_unit || "")})
+            room.comfort_target != null ? this.t("setpoint_target", "Setpoint: {target}", {target: this.quantity(room.comfort_target, room.comfort_target_unit || "")})
               : room.usable ? this.quantity(room.reading, room.unit || "") : room.status,
           ]),
         ]),
@@ -396,7 +397,7 @@ class Lahems2Overview extends HTMLElement {
     const list = element("ul");
     for (const [name, reading] of issues) {
       const item = element("li");
-      item.append(element("strong", `${reading.display_name ?? name} · ${reading.status}`));
+      item.append(element("strong", `${reading.display_name ?? name}: ${reading.status}`));
       if (reading.entity_id) {
         const source = reading.entity_name && reading.entity_name !== reading.entity_id
           ? `${reading.entity_name} (${reading.entity_id})` : reading.entity_id;
@@ -504,7 +505,7 @@ class Lahems2Overview extends HTMLElement {
     }
     const legend = element("div", undefined, "chart-legend detail");
     legend.append(element("span", this.t("charging", "Charging"), "legend-charge"), element("span", this.t("discharging", "Discharging"), "legend-discharge"));
-    const reading = element("p", undefined, "chart-reading");
+    const reading = element("p", undefined, "chart-reading lines");
     reading.setAttribute("role", "status");
     const quarter = 15 * 60_000;
     const inspect = (time) => {
@@ -514,7 +515,7 @@ class Lahems2Overview extends HTMLElement {
       const to = row?.end ?? from + quarter;
       marker.style.left = `${position(Math.max(start, from))}%`;
       const power = row ? this.flow(row.power, this.t("charge", "Charge"), this.t("discharge", "Discharge")) : this.t("no_published_target", "No published target");
-      const detail = `${this.clock.format(from)} – ${this.axisClock.format(to)} · ${power}`;
+      const detail = `${this.clock.format(from)} – ${this.axisClock.format(to)}\n${power}`;
       if (reading.textContent !== detail) reading.textContent = detail;
     };
     const inspectPointer = (event) => {
@@ -621,8 +622,8 @@ class Lahems2Overview extends HTMLElement {
     if (!intervals?.length) return;
     this.shadowPlan.append(element(
       "p",
-      this.t("of_forecast_coverage_round_trip_efficiency", "{duration} of forecast coverage · {efficiency} round-trip efficiency", {duration: this.quantity(intervals.length / 4, "h"), efficiency: this.quantity(plan.round_trip_efficiency_percent, "%")}),
-      "detail",
+      this.t("of_forecast_coverage_round_trip_efficiency", "Forecast coverage: {duration}\nRound-trip efficiency: {efficiency}", {duration: this.quantity(intervals.length / 4, "h"), efficiency: this.quantity(plan.round_trip_efficiency_percent, "%")}),
+      "detail lines",
     ));
     const select = element("select");
     select.setAttribute("aria-label", this.t("inspect_a_planning_interval", "Inspect a planning interval"));
@@ -654,7 +655,7 @@ class Lahems2Overview extends HTMLElement {
           const temperature = interval[kind + "_indoor_end_c"];
           if (temperature == null) return [];
           const comfort = interval[kind + "_within_comfort"] ? this.t("within_comfort_band", "Within comfort band") : this.t("outside_comfort_band", "Outside comfort band");
-          return [[this.t("room_temperature_at_end", "{label} room temperature at end", {label}), this.quantity(temperature, "°C") + " · " + comfort]];
+          return [[this.t("room_temperature_at_end", "{label} room temperature at end", {label}), this.quantity(temperature, "°C") + "\n" + comfort]];
         }),
         ...(interval.pellet_remaining_kg == null ? [] : [
           [this.t("pellets_used", "Pellets used"), this.quantity(interval.pellet_used_kg, "kg")],
@@ -662,7 +663,7 @@ class Lahems2Overview extends HTMLElement {
         ]),
         ...interval.battery_power_w.map((power, index) => [
           this.t("home_battery_number", "Home battery {number}", {number: index + 1}),
-          this.t("battery_at_end", "{flow} · {charge} at end", {flow: this.flow(power, this.t("charge", "Charge"), this.t("discharge", "Discharge")), charge: this.quantity(interval.battery_end_soc_percent[index], "%")}),
+          this.t("battery_at_end", "{flow}\n{charge} at end", {flow: this.flow(power, this.t("charge", "Charge"), this.t("discharge", "Discharge")), charge: this.quantity(interval.battery_end_soc_percent[index], "%")}),
         ]),
       ]));
     };

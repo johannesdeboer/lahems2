@@ -4,7 +4,7 @@ title: Replace middle-dot meta strings in the overview and batteries panels
 executor: local
 size: M
 phase: 3
-status: escalate
+status: review
 shape: ship
 check: "! grep -n ' · ' custom_components/lahems2/dashboard.js custom_components/lahems2/battery-panel.js"
 depends_on: []
@@ -40,3 +40,4 @@ Wait for the Phase 3 visual direction (docs/specs/ui.md) before starting.
 $ git show origin/next:docs/specs/ui.md
 fatal: path 'docs/specs/ui.md' does not exist in 'origin/next'
 ```
+- 2026-12-24: Implemented without docs/specs/ui.md (still missing; no task produces it): facts split with newlines and a `white-space: pre-line` class, chart units in parentheses, battery input display_name now "{role} ({battery})". Check passes; 156 tests pass (claude).

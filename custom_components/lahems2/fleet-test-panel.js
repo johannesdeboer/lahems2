@@ -1,8 +1,9 @@
 const MODES = {pause: "Pause", zero_grid: "NoM", max_buy: "Max charge", max_sell: "Max discharge", trading: "Trading"};
 
-function element(tag, value) {
+function element(tag, value, className) {
   const node = document.createElement(tag);
   if (value != null) node.textContent = value;
+  if (className) node.className = className;
   return node;
 }
 
@@ -17,7 +18,7 @@ function table(headings, rows) {
     header.append(cell);
   }
   const body = node.createTBody();
-  for (const row of rows) body.insertRow().append(...row.map(value => element("td", value ?? "—")));
+  for (const row of rows) body.insertRow().append(...row.map(value => element("td", value ?? "—", "lines")));
   wrapper.append(node);
   return wrapper;
 }
@@ -34,6 +35,7 @@ const STYLES = `
   textarea:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
   summary:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
   section { border:1px solid var(--divider-color); background:var(--card-background-color); border-radius:12px; padding:12px 16px; margin-top:12px; }
+  .lines { white-space: pre-line; }
   .table { overflow:auto; } table { width:100%; border-collapse:collapse; text-align:start; }
   th, td { padding:7px; text-align:start; border-bottom:1px solid var(--divider-color); overflow-wrap:anywhere; }
   summary { cursor:pointer; margin:12px 0; } textarea { width:100%; min-height:220px; box-sizing:border-box; }
@@ -62,7 +64,7 @@ class Lahems2FleetTestPanel extends HTMLElement {
     const actions = element("div");
     actions.className = "actions";
     actions.append(label, this.mode, this.run);
-    this.status = element("p");
+    this.status = element("p", null, "lines");
     this.status.setAttribute("role", "status");
     this.result = element("div");
     main.append(element("h1", "Fleet test"), element("p", "Read-only rehearsal using your live Home Assistant readings."),
@@ -104,19 +106,35 @@ class Lahems2FleetTestPanel extends HTMLElement {
     const time = stamp => stamp ? clock.format(new Date(stamp)) : "—";
     const value = (amount, unit) => amount == null ? "—" : `${number.format(amount)} ${unit}`;
     const {grid, ev, batteries, rehearsal, preview, live_handoff: live} = report;
-    this.status.textContent = `${report.mode} · ${time(report.captured_at)} · ${rehearsal.passed ? "Rehearsal passed" : "Rehearsal on hold"}`;
+    this.status.textContent = [
+      `Mode: ${report.mode}`,
+      `Captured: ${time(report.captured_at)}`,
+      `Rehearsal: ${rehearsal.passed ? "Passed" : "On hold"}`,
+    ].join("\n");
     const readiness = element("section");
     readiness.append(element("h2", "Quarter and controller"),
       element("p", rehearsal.reason || `Reviewed quarter: ${time(preview.start)} – ${time(preview.end)}`),
       element("p", live.reason || `Live handoff available through ${live.script}.`));
     const meter = element("section");
     meter.append(element("h2", "Grid and EV"),
-      element("p", `Net grid ${value(grid.net_w, "W")} · ${grid.total_entity_id || "No grid source"} · ${time(grid.last_reported)}`),
+      element("p", [
+        `Net grid: ${value(grid.net_w, "W")}`,
+        `Source: ${grid.total_entity_id || "No grid source"}`,
+        `Last reported: ${time(grid.last_reported)}`,
+      ].join("\n"), "lines"),
       table(["Phase", "Power", "Current", "Diagnostic"], Object.entries(grid.phases).map(([name, phase]) => [
         name.toUpperCase(), value(phase.net_power_w, "W"), value(phase.current_a, "A"),
-        (grid.diagnostics[name] ?? []).map(row => [row.kind, row.status, row.entity_id].filter(Boolean).join(" · ")).join(" / "),
+        (grid.diagnostics[name] ?? []).map(row => [
+          row.kind && `Kind: ${row.kind}`,
+          row.status && `Status: ${row.status}`,
+          row.entity_id && `Entity: ${row.entity_id}`,
+        ].filter(Boolean).join("\n")).filter(Boolean).join("\n\n"),
       ])),
-      element("p", `EV measured ${value(ev.measured_w, "W")} · planned ${value(ev.planned_w, "W")} · ${ev.schedule_status}`));
+      element("p", [
+        `EV measured: ${value(ev.measured_w, "W")}`,
+        `EV planned: ${value(ev.planned_w, "W")}`,
+        `Schedule: ${ev.schedule_status}`,
+      ].join("\n"), "lines"));
     const devices = element("section");
     const previous = new Map((this.previous?.batteries ?? []).filter(battery => battery.power_entity_id)
       .map(battery => [battery.power_entity_id, battery.measured_w]));

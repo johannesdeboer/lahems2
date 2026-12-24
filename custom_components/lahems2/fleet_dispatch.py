@@ -101,7 +101,7 @@ def _within_rating(battery, target):
 
 def _reviewed_request(entry, msg):
     """Return the script and request the admin reviewed, or the reason it no longer applies."""
-    if entry.state is not ConfigEntryState.LOADED or not live_mode_enabled(entry.options or entry.data):
+    if entry.state is not ConfigEntryState.LOADED or not live_mode_enabled(entry.data):
         return None, None, "LAHEMS2 settings changed. Review the updated quarter."
     script, offers = entry.runtime_data.fresh_fleet_offers()
     offer = offers[msg["mode"]]
@@ -132,7 +132,7 @@ async def websocket_fleet_dispatch(hass, connection, msg):
             connection.send_error(msg["id"], "unavailable", "LAHEMS2 is unavailable.")
             return
         entry = entries[0]
-        if not live_mode_enabled(entry.options or entry.data):
+        if not live_mode_enabled(entry.data):
             connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to submit a quarter.")
             return
         await async_restore_lease(hass, entry)

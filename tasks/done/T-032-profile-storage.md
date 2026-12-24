@@ -4,7 +4,7 @@ title: Store the profile in one place with a migration
 executor: claude
 size: M
 phase: 2
-status: ready
+status: done
 shape: ship
 only: claude
 depends_on: [T-031]
@@ -33,3 +33,4 @@ python -c "import homeassistant; import pytest; raise SystemExit(pytest.main())"
 
 - 2026-12-06: created from the v0.4.0 audit and roadmap (claude).
 - 2026-12-23: Phase 1 review (T-027): ready after T-031 (both edit battery_control.py and fleet_dispatch.py). Listed every file that reads the profile (claude).
+- 2026-12-24: profile now only in entry.data (entry v2); async_migrate_entry moves v1 options into data and clears options; options flow writes data and reloads; all 9 reads use entry.data; migration and newer-version tests added. Full suite: 158 passed (claude).

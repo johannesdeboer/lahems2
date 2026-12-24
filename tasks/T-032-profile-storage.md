@@ -6,6 +6,7 @@ size: M
 phase: 2
 status: ready
 shape: ship
+only: claude
 depends_on: [T-031]
 files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/__init__.py, custom_components/lahems2/coordinator.py, custom_components/lahems2/battery_control.py, custom_components/lahems2/fleet_dispatch.py, custom_components/lahems2/diagnostics.py, tests/, docs/CONTEXT.md, CHANGELOG.md]
 new_files: []

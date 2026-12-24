@@ -36,7 +36,8 @@ sections your task names. Do not read or summarise the whole repo.
 listed; the acceptance command still fails after 2 attempts; the task is unclear;
 or the change touches Live Mode command code and you are not `claude`. Then set
 `status: escalate`, paste the failing command and the last 30 lines of its
-output into `## Log`, commit that, and stop. Claude picks up escalations in batches.
+output into `## Log`, commit that, and stop. The coordinator
+hands it to the next agent; Live Mode work goes to Claude.
 
 Task shapes: `ship` ends in a PR with code; `scout` ends in a report or spec file
 (the task names it), no code changes.

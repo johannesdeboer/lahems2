@@ -4,7 +4,7 @@ title: "Add validated battery brand profiles"
 executor: codex
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: [T-035]
 files: [custom_components/lahems2/sources.py, docs/USER-GUIDE.md, docs/CONTEXT.md, CHANGELOG.md]

@@ -7,6 +7,7 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+
 - Document read-only battery profiles for EcoFlow Stream and Sessy devices.
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
 

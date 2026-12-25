@@ -186,7 +186,9 @@ Configure when there are no configured batteries. The legacy EcoFlow
 card section opens the standard outlook.
 Each `customElements.define` is guarded by `customElements.get`; `lovelace.js`
 imports the panels with its own `?v=` query so a versioned resource URL reuses the
-sidebar modules. Colours partly literal hex. Text is English.
+sidebar modules. Colours partly literal hex. Text is English. The overview
+uses Home Assistant’s state formatter for Data status, with readable English
+fallbacks when the sensor translation is missing.
 
 ## Tests
 

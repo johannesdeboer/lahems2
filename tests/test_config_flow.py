@@ -74,6 +74,16 @@ def add_entry(hass, bindings=None, settings=None, batteries=()):
 
 async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, household):
     indoor = household[1]["living_room_air"]
+    entry = MockConfigEntry(domain="test")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("test", "pack")},
+        manufacturer="EcoFlow", model="Stream AC",
+    )
+    proposed = er.async_get(hass).async_get_or_create(
+        "sensor", "ecoflow_cloud", "pack-powGetBpCms", device_id=device.id,
+    ).entity_id
+    hass.states.async_set(proposed, "0", {"device_class": "power", "unit_of_measurement": "W"})
     second_power = "sensor.second_battery_power"
     schedule = "sensor.battery_schedule"
     hass.states.async_set(second_power, "0", {"device_class": "power", "unit_of_measurement": "W"})
@@ -102,6 +112,8 @@ async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, househo
         "grid_meter": GRID, "ev_power": "sensor.ev_power", "import_limit_w": 5000, "add_battery": True,
     })
 
+    assert suggested(result)["battery_power"] == proposed
+    assert proposed in result["description_placeholders"]["suggestions"]
     result = await submit(setup, result, "battery", {})
     assert result["errors"] == {
         "battery_power": "required_entity", "battery_soc": "required_entity", "capacity": "invalid_number",
@@ -115,6 +127,7 @@ async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, househo
         "schedule_minutes": "15", "schedule_sign": "positive_discharge", "add_another": True,
     })
     assert result["description_placeholders"]["number"] == "2"
+    assert not suggested(result).get("battery_power")
     result = await submit(setup, result, "battery", {
         **BATTERY, "battery_power": "sensor.battery_power", "battery_schedule": schedule,
     })
@@ -125,6 +138,8 @@ async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, househo
     result = await submit(setup, result, "review", {})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     first, second = result["data"][BATTERIES]
+    assert first[BINDINGS]["battery_power"]["entity_id"] == "sensor.battery_power"
+    assert CONTROL not in first
     assert (first["schedule_minutes"], first["schedule_sign"]) == ("15", "positive_discharge")
     assert "schedule_minutes" not in second
     assert result["data"][SETTINGS]["import_limit_w"] == 5000

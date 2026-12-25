@@ -9,8 +9,8 @@ panels again. Writes report.md,
 screenshots and the Home Assistant log to FOLDER (default: the coordinator's job folder, else a
 temporary folder). Exits with 1 when a check fails. Nothing here can reach a real device.
 
-The screens need Playwright: `uv pip install playwright && python -m playwright install chromium`,
-or set CHROME to an installed Chrome. Without it, the run fails after the setup checks.
+Install with `uv pip install -r requirements-browser.txt`, then run
+`python -m playwright install chromium` or set CHROME to an installed Chrome.
 """
 
 from __future__ import annotations
@@ -199,15 +199,25 @@ def look(api: Api, out: Path, check, run: str = "") -> None:
             context.add_init_script(f"localStorage.setItem('hassTokens', {json.dumps(json.dumps(tokens))})")
             page, errors = context.new_page(), []
             page.on("pageerror", lambda err, errors=errors: errors.append(str(err)))
+
+            def failure(label: str, err: Exception) -> str:
+                path = out / f"{label}-{size}{run and f'-{run}'}-failure.png"
+                reason = "; ".join([str(err).splitlines()[0], *errors])
+                try:
+                    page.screenshot(path=path, timeout=5000)
+                except Exception as capture:  # noqa: BLE001 - preserve the original error
+                    return f"{reason} (screenshot failed: {capture})"
+                return f"{reason} (see {path.name})"
+
             for url, tag in PANELS.items():
                 name = f"{url} on {size}{run and f' ({run})'}"
                 errors.clear()
-                page.goto(f"{api.base}/{url}")
-                panel = page.locator(tag)
                 try:
+                    page.goto(f"{api.base}/{url}")
+                    panel = page.locator(tag)
                     panel.wait_for(timeout=20000)
                 except Exception as err:  # noqa: BLE001 - reported as a failed check
-                    check(f"{name} opens", False, str(err).splitlines()[0])
+                    check(f"{name} opens", False, failure(url, err))
                     continue
                 # Home Assistant asks to confirm the port this script chose.
                 confirm = page.get_by_role("button", name="Confirm", exact=True)
@@ -220,17 +230,46 @@ def look(api: Api, out: Path, check, run: str = "") -> None:
                 page.screenshot(path=out / f"{url}-{size}{run and f'-{run}'}.png")
                 check(f"{name} opens", bool(text) and not errors, "; ".join(errors) or ("" if text else "empty page"))
                 check(f"{name} shows no internal names", not raw_keys(text), ", ".join(raw_keys(text)))
+                if url == "lahems2-overview":
+                    labels = {"ready": "Ready", "check_inputs": "Check inputs",
+                              "unavailable": "Unavailable", "unknown": "Unknown"}
+                    # Exercise each state without changing the HA sensor or its attributes.
+                    rendered = panel.evaluate("""(panel, states) => {
+                      const original = panel.sources;
+                      try {
+                        return states.map(state => {
+                          panel.sources = {...original, data_status: {...original.data_status, state}};
+                          panel.renderOverview();
+                          return panel.attention.querySelector("p").textContent;
+                        });
+                      } finally {
+                        panel.sources = original;
+                        panel.renderOverview();
+                      }
+                    }""", list(labels))
+                    for state, label in zip(labels, rendered, strict=True):
+                        check(f"{name} labels {state}", label == labels[state], label)
+                    translated, fallback = panel.evaluate("""panel => {
+                      const entity = {...panel.sources.data_status, state: "check_inputs"};
+                      const label = formatEntityState => panel.dataStatusLabel.call(
+                        {_hass: {formatEntityState}}, entity
+                      );
+                      return [label(() => "Controleer invoer"), label(sensor => sensor.state)];
+                    }""")
+                    check(f"{name} uses the translated state", translated == "Controleer invoer", translated)
+                    check(f"{name} handles a raw state", fallback == "Check inputs", fallback)
             if size == "desktop" and not run:
-                page.goto(f"{api.base}/lahems2-overview")
-                panel = page.locator(PANELS["lahems2-overview"])
-                panel.get_by_text("Importing 0.85 kW").wait_for(timeout=20000)
-                service = {"entity_id": "input_number.grid_w", "value": -1500}
-                api.call("/api/services/input_number/set_value", service)
+                errors.clear()
                 try:
+                    page.goto(f"{api.base}/lahems2-overview")
+                    panel = page.locator(PANELS["lahems2-overview"])
+                    panel.get_by_text("Importing 0.85 kW").wait_for(timeout=20000)
+                    service = {"entity_id": "input_number.grid_w", "value": -1500}
+                    api.call("/api/services/input_number/set_value", service)
                     panel.get_by_text("Exporting 1.5 kW").wait_for(timeout=10000)
                     check("the overview follows a changed grid reading", True)
                 except Exception as err:  # noqa: BLE001 - reported as a failed check
-                    check("the overview follows a changed grid reading", False, str(err).splitlines()[0])
+                    check("the overview follows a changed grid reading", False, failure("grid-refresh", err))
             context.close()
         browser.close()
 
@@ -287,9 +326,18 @@ def main() -> int:
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
-    lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    log_text = log.read_text(encoding="utf-8", errors="replace")
+    lines = log_text.splitlines()
     problems = [line for line in lines if " ERROR " in line and "lahems2" in line]
     check("no LAHEMS2 errors in the Home Assistant log", not problems, " / ".join(problems[:3]))
+    # HA often reports "Unknown error" with the missing import at the end of the traceback.
+    websocket_errors = []
+    for record in re.split(r"(?m)^(?=\d{4}-\d{2}-\d{2} )", log_text):
+        header, _, trace = record.partition("\n")
+        if " ERROR " in header and "[homeassistant.components.websocket_api" in header:
+            cause = trace.strip().splitlines()[-1] if trace.strip() else header
+            websocket_errors.append(cause)
+    check("no Home Assistant websocket errors", not websocket_errors, " / ".join(websocket_errors[:3]))
     failed = [result for result in results if not result[1]]
     report = [f"# Test run: {len(results) - len(failed)} of {len(results)} checks passed", ""]
     report += [f"- {'ok' if ok else '**FAIL**'}: {name}" + (f" ({detail})" if detail else "")

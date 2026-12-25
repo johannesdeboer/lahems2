@@ -317,7 +317,7 @@
       },
       "battery": {
         "title": "Battery",
-        "description": "Enter the measurements and limits for battery {number}. Select Add another battery to include an additional battery.",
+        "description": "Review or change the suggested measurements for battery {number} and enter its limits. Select Add another battery to include an additional battery.\n\n{suggestions}",
         "data": {
           "battery_power": "Measured battery power",
           "battery_soc": "Battery state of charge",
@@ -407,7 +407,7 @@
       },
       "battery": {
         "title": "Battery",
-        "description": "Review the measurements and planning limits for battery {number}.\n\n{suggestions}",
+        "description": "Confirm or change the measurements and planning limits for battery {number}.\n\n{suggestions}",
         "data": {
           "battery_power": "Measured battery power",
           "battery_soc": "Battery state of charge",

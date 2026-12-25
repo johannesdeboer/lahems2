@@ -4,7 +4,7 @@ title: "Recover the missing role specification"
 executor: codex
 size: M
 phase: 2
-status: ready
+status: done
 shape: scout
 depends_on: []
 files: []

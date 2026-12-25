@@ -60,7 +60,12 @@ The profile lives only in `entry.data` (entry version 2); `entry.options` stays 
 every binding; `snapshot(profile)` returns the dict the coordinator works on;
 ranks candidate entities for the config flow (`Candidate`, `matches_role`).
 `sources.py` class `Sources`: reads HA Energy preferences and suggests grid,
-price and solar inputs; `meter_channel()` parses phase/import/export names
+price and solar inputs. Battery discovery reads the optional T-036 cache
+(`hass.data["lahems2_profiles"]`, lower-case manufacturer → `batteries` → exact
+model → `bindings`). Power and charge hints match a registry translation key or
+original name exactly. Only unique compatible sensors are proposed. Energy
+measurements take precedence and missing profiles allow generic device selection.
+`meter_channel()` parses phase/import/export names
 (Dutch and English words). `model.py`: `numeric_value`, `active_temperature`.
 `energy.py`: units to watts, quarter-hour helpers, `energy_snapshot`,
 `battery_schedule`, phase diagnostics. `grid_meter.py`: `GridMeterFailover`
@@ -129,6 +134,8 @@ grid and tariffs, solar, EV, home batteries, operating mode, Energy sources).
 The options flow's `_finish` writes the profile to `entry.data` and schedules a
 reload. Step ids and field labels are in `translations/en.json` under `config` and
 `options`. Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
+Initial battery setup previews a single recognised device. Configure lets users
+choose a device or Energy source. Only submitted values become bindings.
 Tests: `tests/test_milestone.py` drives the flows with a real HA test instance;
 `tests/test_config_flow.py` covers the error branches (99%) and reuses its helpers.
 

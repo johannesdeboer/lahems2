@@ -118,17 +118,52 @@ class Sources:
             if self._compatible(row.get(field), key)
         }
 
+    def _battery_profile(self, device):
+        """Read T-036's cached bindings only for an exact manufacturer/model pair."""
+        if not device or device.disabled_by or not device.manufacturer or not device.model:
+            return {}
+        profiles = self.inputs.hass.data.get("lahems2_profiles", {})
+        brand = profiles.get(device.manufacturer.strip().casefold())
+        models = brand.get("batteries") if isinstance(brand, dict) else None
+        model = models.get(device.model) if isinstance(models, dict) else None
+        bindings = model.get("bindings") if isinstance(model, dict) else None
+        return bindings if isinstance(bindings, dict) else {}
+
+    def single_battery_defaults(self, ev_power):
+        """Offer a single recognised device during initial setup."""
+        devices = [
+            device.id for device in self.inputs.devices.devices
+            if self._battery_profile(device)
+        ]
+        if len(devices) != 1:
+            return {}
+        defaults = self.battery_defaults(None, devices[0])
+        if devices[0] == self.device_for_source(ev_power) or self.same_storage(
+            defaults.get("battery_power"), ev_power
+        ):
+            return {}
+        return defaults
+
     def device_defaults(self, device_id, roles):
         """Fill only unique, type-compatible siblings on the chosen device."""
         if not device_id:
             return {}
+        device = self.inputs.devices.async_get(device_id)
+        if not device or device.disabled_by:
+            return {}
         entities = er.async_entries_for_device(self.inputs.entities, device_id)
+        profile = self._battery_profile(device)
         defaults = {}
         for key in roles:
+            hint = profile.get(key) if key in {"battery_power", "battery_soc"} else None
             matches = [
                 entry.entity_id for entry in entities
                 if self._compatible(entry.entity_id, key)
-                and self._matches_device_role(entry.entity_id, key)
+                and (
+                    hint in (entry.translation_key, entry.original_name)
+                    if isinstance(hint, str) and hint
+                    else self._matches_device_role(entry.entity_id, key)
+                )
             ]
             if len(matches) == 1:
                 defaults[key] = matches[0]
@@ -195,13 +230,31 @@ class Sources:
         return f"{label} ({identity})" if label else identity
 
     def battery_defaults(self, identity, device_id):
-        row = self.storage().get(identity, {})
+        storage = self.storage()
+        row = storage.get(identity, {})
         defaults = {}
         for key, field in (("battery_power", "stat_rate"), ("battery_soc", "stat_soc")):
             if self._compatible(row.get(field), key):
                 defaults[key] = row[field]
-        device_id = device_id or self.device_for_source(row.get("stat_rate")) or self.device_for_source(identity)
-        defaults = self.device_defaults(device_id, BATTERY_ROLES) | defaults
+        if row:
+            source_device = (
+                self.device_for_source(row.get("stat_rate")) or self.device_for_source(identity)
+                or self.device_for_source(row.get("stat_soc"))
+            )
+            device_id = source_device if device_id in (None, source_device) else None
+        siblings = self.device_defaults(device_id, BATTERY_ROLES)
+        if not row:
+            identity = self.storage_identity(siblings.get("battery_power"))
+        for key, entity_id in siblings.items():
+            if identity and any(
+                ref != identity and entity_id in (
+                    ref, other.get("stat_rate"), other.get("stat_soc"),
+                    *(other.get("power_config") or {}).values(),
+                )
+                for ref, other in storage.items()
+            ):
+                continue
+            defaults.setdefault(key, entity_id)
         if defaults.get("battery_power") and row.get("stat_rate") == defaults["battery_power"]:
             # HA Energy uses positive discharge for its normalized battery power.
             defaults["power_sign"] = "positive_discharge"

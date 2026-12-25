@@ -164,3 +164,44 @@ async def test_storage_identity_ignores_empty_ids(hass):
     assert source.storage_identity(None) is None
     assert not source.same_storage(None, "sensor.rate")
     assert source.same_storage("sensor.rate", "sensor.other", "sensor.rate")
+
+
+async def test_profile_requires_metadata_and_unique_compatible_siblings(hass):
+    device, ids = device_with(hass, "Storage", {
+        "sensor.net": (POWER, False), "sensor.aux": (POWER, False),
+        "sensor.level": ({"unit_of_measurement": "%"}, False),
+        "sensor.wrong": ({"device_class": "power", "unit_of_measurement": "A"}, False),
+        "sensor.disabled": (POWER, True),
+    })
+    hass.data["lahems2_profiles"] = {"example": {"batteries": {"Pack": {"bindings": {
+        "battery_power": "net_power", "battery_soc": "charge", "control": "enable",
+    }}}}}
+    registry = er.async_get(hass)
+    for name in ("net", "wrong", "disabled"):
+        registry.async_update_entity(ids[name], translation_key="net_power")
+    registry.async_update_entity(ids["level"], translation_key="charge")
+    source = sources(hass)
+    assert source.single_battery_defaults(None) == {}
+    assert source.device_defaults(device.id, BATTERY_ROLES) == {}
+    dr.async_get(hass).async_update_device(device.id, manufacturer="Example", model="Pack")
+    expected = {"battery_power": ids["net"], "battery_soc": ids["level"]}
+    assert source.single_battery_defaults(None) == expected
+    assert source.single_battery_defaults(ids["net"]) == {}
+    assert source.battery_defaults(None, device.id) == expected
+    registry.async_update_entity(ids["aux"], translation_key="net_power")
+    assert source.battery_defaults(None, device.id) == {"battery_soc": ids["level"]}
+
+
+async def test_energy_storage_does_not_borrow_other_devices_or_rows(hass):
+    first, ids = device_with(hass, "First", {
+        "sensor.first_power": (POWER, False), "sensor.other_soc": (SOC, False),
+    })
+    second, _ = device_with(hass, "Second", {"sensor.second_soc": (SOC, False)})
+    source = sources(hass, energy_sources=[
+        {"type": "battery", "stat_rate": ids["first_power"]},
+        {"type": "battery", "stat_rate": "sensor.other_power", "stat_soc": ids["other_soc"]},
+    ])
+    for device in (first, second):
+        assert source.battery_defaults(ids["first_power"], device.id) == {
+            "battery_power": ids["first_power"], "power_sign": "positive_discharge",
+        }

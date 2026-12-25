@@ -9,6 +9,7 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 - The overview shows translated Data status labels such as “Check inputs” instead of internal names.
 
+- Document read-only battery profiles for EcoFlow Stream and Sessy devices.
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
 
 - Configure saves the household profile in one place. On the first start after the

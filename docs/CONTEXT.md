@@ -17,9 +17,25 @@ top-level folder.
   (`pytest-cov` is in `requirements-test.txt`). Use the directory: a dotted module such
   as `--cov=custom_components.lahems2` imports the integration before the HA test
   plugin starts and crashes in `dbus_fast`.
-- Test run: `python scripts/test_run.py` starts a real, throwaway Home Assistant with made-up
-  sensors, completes setup, opens the overview and batteries panels and saves screenshots and
-  `report.md`. Exit code 1 means a check failed. Its docstring says how to install the browser.
+- Browser run from a clean checkout (Python 3.14 and a C++ compiler for the Assist packages):
+
+  ```bash
+  uv venv -p 3.14 .venv
+  . .venv/bin/activate
+  uv pip install -r requirements-browser.txt
+  python -m playwright install chromium
+  python scripts/test_run.py
+  ```
+
+  The browser requirements include the test requirements and optional frontend dependencies
+  because the throwaway Home Assistant starts with `--skip-pip`. Use `--with-deps chromium`
+  for Playwright's install step on Linux hosts missing browser libraries, or set `CHROME` to an
+  installed browser executable and skip the Chromium download. The run completes setup with
+  made-up sensors, opens overview and batteries at desktop and phone sizes and checks that
+  the overview updates from import to export. The printed folder (override with `--out FOLDER`)
+  contains `report.md`, screenshots and `home-assistant.log`. Failed checks, including websocket
+  errors, return exit code 1. Look for `*-failure.png` on a panel or grid refresh timeout.
+
 - Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
 - Lint and format checks: `pre-commit run --all-files` (`.pre-commit-config.yaml`: ruff
   lint, codespell, prettier check on `.github/` and `docs/`, YAML and whitespace hooks).
@@ -53,6 +69,12 @@ Mode helpers: `live_mode_enabled(profile)`, `operating_mode_label(profile)`.
 The profile lives only in `entry.data` (entry version 2); `entry.options` stays empty.
 `async_migrate_entry` moves a version 1 profile from `options` into `data`.
 `inputs.input_bindings(profile)` yields every (key, label, role, binding, battery index).
+
+For discovery, `await sources.async_load_battery_profiles()` reads bundled YAML
+in the executor. Look up `(platform, manufacturer, model)` exactly. Each role
+gives a unit and a literal unique ID suffix to check on sensors of one device.
+Missing or empty matches leave manual setup available. Profiles provide no
+control permissions and do not change the stored profile.
 
 ## Inputs and readings
 

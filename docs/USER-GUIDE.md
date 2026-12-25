@@ -136,6 +136,23 @@ fleet forecast shows the known subtotal and its coverage. The mode band
 uses **NoM** when the Zero grid preview projects exchange within 50 W of
 zero. The Lovelace card can override this with `nom_tolerance_w`.
 
+### Battery profile evidence
+
+The bundled profiles describe measured power (W) and state of charge (%).
+They do not bind entities automatically or grant control. Select both readings
+from the same device and check the power sign during a known charge.
+
+- EcoFlow Cloud (`ecoflow_cloud`) lists [Stream AC, Stream PRO, Stream Ultra and Stream Ultra X](https://github.com/tolwi/hassio-ecoflow-cloud/blob/dbfe3bf18097417fced568e2e2cdcdc8f5d90eeb/custom_components/ecoflow_cloud/devices/registry.py).
+  Its [public API sensors](https://github.com/tolwi/hassio-ecoflow-cloud/blob/dbfe3bf18097417fced568e2e2cdcdc8f5d90eeb/custom_components/ecoflow_cloud/devices/public/stream_ac.py)
+  use `powGetBpCms` and `soc`. The secondary `cmsBattSoc` can report zero on Ultra models.
+- Sessy (`sessy`) registers a [Sessy Battery device](https://github.com/PimDoos/ha-sessy/blob/e33c750ad33b62a3a83e4144e449ac3006ac3952/custom_components/sessy/device.py)
+  with [Power and State of Charge sensors](https://github.com/PimDoos/ha-sessy/blob/e33c750ad33b62a3a83e4144e449ac3006ac3952/custom_components/sessy/sensor.py).
+  Use measured Power, never the setpoint.
+
+These mappings come from integration source code. Hardware verification is
+still open. Victron, Huawei, SolarEdge, Zendure and HomeWizard are unverified.
+For these brands and unknown models, use the same manual setup.
+
 ### Read a battery controller's own forecast
 
 Under **Configure LAHEMS2 → Home batteries**, open an individual battery and

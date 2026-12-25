@@ -127,7 +127,7 @@ async def test_import_dashboard_and_hide_legacy_sidebar_without_overwriting_layo
     assert (await client.receive_json())["success"]
     template = Path(__file__).parents[1] / "custom_components/lahems2/lahems2-dashboard.yaml"
     config = yaml.safe_load(template.read_text())
-    assert [view["path"] for view in config["views"]] == ["overview", "home-batteries", "energy-shadow", "ecoflow"]
+    assert [view["path"] for view in config["views"]] == ["overview", "home-batteries", "energy-shadow"]
     config["views"][1]["title"] = "My batteries"
     await client.send_json({
         "id": 2, "type": "lovelace/config/save", "url_path": LOVELACE_DASHBOARD_PATH, "config": config,

@@ -204,7 +204,7 @@ instance and copy `custom_components/lahems2` into it, or download the
 | Roles and settings | `const.py` |
 | Setup and options wizard | `config_flow.py`, `translations/en.json` |
 | Reading inputs and suggesting entities | `inputs.py`, `sources.py`, `model.py`, `energy.py`, `grid_meter.py` |
-| Snapshot coordinator and sensors | `sensor.py` |
+| Snapshot coordinator and sensors | `coordinator.py`, `sensor.py` |
 | Planning (pure functions, tested without HA) | `planning.py`, `shadow_plan.py`, `thermal.py`, `pellet.py`, `battery_coordination.py`, `forecast_sources.py` |
 | History and forecast review | `recorder_series.py`, `demand_history.py`, `thermal_history.py`, `battery_recorder.py`, `battery_review.py` |
 | Commands, Live Mode only | `battery_control.py`, `fleet_dispatch.py` |

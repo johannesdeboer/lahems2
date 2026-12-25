@@ -6,7 +6,7 @@ size: M
 phase: 2
 status: backlog
 shape: ship
-depends_on: []
+depends_on: [T-051]
 files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/translations/en.json, scripts/test_run.py, docs/CONTEXT.md, CHANGELOG.md]
 new_files: []
 context: [Frontend panels]

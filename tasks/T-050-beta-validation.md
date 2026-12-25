@@ -6,7 +6,7 @@ size: M
 phase: 2
 status: backlog
 shape: ship
-depends_on: []
+depends_on: [T-047]
 files: [custom_components/lahems2/manifest.json, CHANGELOG.md]
 new_files: []
 context: [CI and releases]

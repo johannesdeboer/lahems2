@@ -135,7 +135,7 @@ Safety-critical. Change only when the task's executor is `claude` and it says so
 `battery_control.py`: `battery_controls(hass, batteries)` finds each battery's
 mode select; `websocket_battery_mode` (admin) sets a mode only in Live Mode, under
 the shared command lock, refuses during a fleet lease, and refuses when the
-battery's power or SoC reading is missing or older than `const.BATTERY_READING_MAX_AGE`
+battery's power or SoC reading is missing or older than `const.BATTERY_MAX_AGE`
 (2 minutes, shared with `battery_coordination._live_block`).
 `fleet_dispatch.py`: `fleet_offers(...)` and `websocket_fleet_dispatch` (admin)
 hand one reviewed quarter, with an expiring lease and SHA-256 request id, to the
@@ -147,6 +147,13 @@ in `hass.data`. The lease is also saved in a
 `Store` (`lahems2.<entry_id>.fleet_lease`) and restored by both commands, so it
 survives a restart. The options step `operating_mode` goes through
 `live_mode_confirm` before Live Mode is saved; unconfirmed, it aborts in Shadow Mode.
+`commissioning.py`: read-only `assess(hass, profile, battery, now)` (fresh power and
+SoC within `const.BATTERY_MAX_AGE`, sign, limits, controller ownership, not the EV)
+and `record(...)`. `live_mode_confirm` saves a record per battery under
+`battery["commissioning"]` only when every battery passes; `operating_mode` asks again
+while any record is missing. `battery_control.commissioned(battery)` compares the
+record's fingerprint (hash of all other battery settings), so any remap voids it;
+`battery_controls` and `fleet_offers` (not the rehearsal) block uncommissioned batteries.
 
 ## Config flow
 

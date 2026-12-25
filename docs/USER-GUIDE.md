@@ -13,6 +13,40 @@ Changing modes does not send a device command. On return to Shadow Mode, new
 commands are blocked. A quarter already accepted by an external controller
 remains under that controller until its expiry.
 
+### Battery readiness check (commissioning)
+
+Before Live Mode is saved, LAHEMS2 checks every home battery and lists the
+result on the confirmation form. The check only reads Home Assistant states
+and the entity registry; it sends no command and is safe in Shadow Mode. A
+battery passes when:
+
+- measured power and state of charge are numbers reported in the last
+  2 minutes (state of charge between 0 and 100 %);
+- the power sign is set and the charge and discharge limits are above 0 W;
+- its controller is owned: either Fleet dispatch is configured, or the mapped
+  mode entity is used by this battery only and is a select on the battery's
+  own device or has the automation that applies it;
+- its measured power is not the EV power. The EV charger stays under
+  V2G Liberty and is never commissioned for LAHEMS2 control.
+
+If a battery fails, LAHEMS2 stays in Shadow Mode. Fix the listed items and
+confirm again. When all batteries pass, LAHEMS2 records the check for each
+battery with its readings. The record survives restarts. Changing a battery's
+sensors, sign, limits, phase or controller voids its record: manual modes and
+fleet quarters are then blocked with **Run the Live Mode readiness check for
+this battery** until you select Live Mode and confirm again.
+
+**After updating from an earlier version:** a Live Mode profile saved before
+this check keeps Live Mode, but commands stay blocked until you open
+**Operating mode**, select Live Mode and confirm once.
+
+**Hardware validation.** The check proves the mapping and fresh telemetry,
+not the device's behaviour. After the first pass on each battery model, send
+**Pause** and one **Max charge** request while watching the device app:
+confirm the measured power moves in the direction its sign promises, stays
+within the limits, and that no vendor app, cloud schedule or other automation
+overrides the mode.
+
 ## Install on a test instance
 
 The verification target is Home Assistant Core **2026.11.1**. To try this

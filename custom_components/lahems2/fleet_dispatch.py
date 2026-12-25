@@ -12,7 +12,8 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.dt import utcnow
 
 from .battery_control import (
-    _bound_entity, async_clear_lease, async_restore_lease, async_save_lease, battery_controls,
+    NOT_COMMISSIONED, _bound_entity, async_clear_lease, async_restore_lease, async_save_lease, battery_controls,
+    commissioned,
 )
 from .battery_coordination import FLEET_MODES, GRID_LIMITS, transition_exceeds_limits
 from .const import BATTERIES, DOMAIN, PHASE_LABELS, SETTINGS, get_state, live_mode_enabled
@@ -42,6 +43,8 @@ def fleet_offers(hass, profile, snapshot, previews, now, *, rehearsal=False):
     runtime = get_state(hass)
     if (runtime.fleet_lease or now) > now:
         reason = "A fleet request may still be active. Wait for its expiry."
+    elif not rehearsal and not all(commissioned(battery) for battery in profile.get(BATTERIES, [])):
+        reason = f"{NOT_COMMISSIONED}. Every battery needs one."
     elif not rehearsal and (not state or state.state != "on"):
         reason = "The fleet controller has not confirmed readiness."
     elif not rehearsal and (

@@ -3,7 +3,7 @@
 from datetime import timedelta
 from math import floor, sqrt
 
-from .const import BATTERY_READING_MAX_AGE, FRESHNESS_DEFAULTS, PHASE_LABELS, PHASE_LIMITS, PHASE_METER_MAX_AGE, ROLES
+from .const import BATTERY_MAX_AGE, FRESHNESS_DEFAULTS, PHASE_LABELS, PHASE_LIMITS, PHASE_METER_MAX_AGE, ROLES
 from .energy import QUARTER, timestamp
 from .model import numeric_value
 from .shadow_plan import phase_power
@@ -149,7 +149,7 @@ def _live_block(energy, roles, batteries, settings, now):
             return f'{battery["name"]}: confirm the wired phase or balanced three-phase connection.'
         for field, role in (("power_w", "Measured power"), ("soc_percent", "State of charge")):
             reading = roles[f"Battery {index} · {role}"]
-            if battery[field] is None or not _fresh(reading.get("last_reported"), now, BATTERY_READING_MAX_AGE):
+            if battery[field] is None or not _fresh(reading.get("last_reported"), now, BATTERY_MAX_AGE):
                 return f'{battery["name"]}: no fresh {role.lower()} measurement.'
         reserve = numeric_value(battery["reserve_percent"])
         if reserve is None or battery["soc_percent"] < reserve:

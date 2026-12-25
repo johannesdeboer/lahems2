@@ -10,7 +10,7 @@ from homeassistant.util.dt import utcnow
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.lahems2.battery_control import (
-    CONTROL, async_clear_lease, async_restore_lease, async_save_lease, battery_controls,
+    COMMISSIONING, CONTROL, async_clear_lease, async_restore_lease, async_save_lease, battery_controls, fingerprint,
 )
 from custom_components.lahems2.const import BATTERIES, BINDINGS, DOMAIN, LIVE, OPERATING_MODE, SETTINGS, SHADOW, get_state, live_mode_enabled
 
@@ -158,6 +158,7 @@ async def _controlled_battery(hass, domain):
         control["guard"] = {"entity_id": "automation.battery_mode"}
     battery = {BINDINGS: {"battery_power": {"entity_id": "sensor.battery_power"},
                           "battery_soc": {"entity_id": "sensor.battery_soc"}}, CONTROL: control}
+    battery[COMMISSIONING] = {"fingerprint": fingerprint(battery)}
     entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: LIVE}, BATTERIES: [battery]})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -215,3 +216,22 @@ async def test_fresh_manual_mode_still_honours_lock_and_lease(hass, hass_ws_clie
     assert (await client.receive_json())["result"] == {
         "reported": True, "option": "Max charge", "helper": domain == "input_select"}
     assert calls == ["Max charge"]
+
+
+async def test_live_entry_without_a_battery_record_must_confirm_again(hass, hass_ws_client):
+    """Migration: Live entries saved before commissioning keep Live Mode but cannot command until checked."""
+    battery = {BINDINGS: {"battery_power": {"entity_id": "sensor.battery_power"}},
+               "control": {"enabled": True, "entity": {"entity_id": "select.battery_mode"}, "modes": {"pause": "idle"}}}
+    hass.states.async_set("select.battery_mode", "charge", {"options": ["idle", "charge"]})
+    hass.services.async_register("select", "select_option", lambda call: pytest.fail("command sent"))
+    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: LIVE}, "batteries": [battery]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "lahems2/battery_mode", "battery": "sensor.battery_power", "mode": "pause"})
+    assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
+
+    _, result = await _operating_mode(hass, entry, LIVE)
+    assert result["step_id"] == "live_mode_confirm"
+    assert "Measured power is missing" in result["description_placeholders"]["readiness"]

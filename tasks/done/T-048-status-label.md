@@ -4,7 +4,7 @@ title: "Show translated Data status on the overview"
 executor: codex
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: [T-051]
 files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/translations/en.json, scripts/test_run.py, docs/CONTEXT.md, CHANGELOG.md]

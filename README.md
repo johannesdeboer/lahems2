@@ -141,10 +141,12 @@ per release are in [CHANGELOG.md](CHANGELOG.md).
 ### What you need
 
 - Home Assistant **2026.11.1** or newer, with Marketplace (HACS).
-- At least one indoor temperature sensor, a thermostat and a grid power or
-  energy sensor. Everything else is optional: import and export price
-  sensors, solar production and forecast, home batteries (power, state of
-  charge and capacity), EV power and schedule, a pellet stove switch.
+- For heating advice: an indoor temperature sensor, a thermostat and a grid
+  power or energy sensor. A home without heating inputs can set up with just
+  one home battery (power, state of charge and capacity) and an import price
+  sensor; it stays in Shadow Mode, because Live Mode needs a grid meter.
+  Everything else is optional: export price, solar production and forecast,
+  more batteries, EV power and schedule, a pellet stove switch.
 - Recorder history for the sensors you want forecasts for. Demand forecasts
   need at least two comparable days from the past week.
 

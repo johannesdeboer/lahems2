@@ -158,7 +158,7 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     }})
     hass.states.async_set(guard, "on")
     inputs = Inputs(hass)
-    entry = MockConfigEntry(domain=DOMAIN, data={BATTERIES: [{BINDINGS: {
+    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": inputs.bind(GRID)}, BATTERIES: [{BINDINGS: {
         "battery_power": inputs.bind("sensor.battery_power"),
         "battery_soc": inputs.bind("sensor.battery_state_of_charge"),
     }}]})
@@ -252,7 +252,7 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
         return {"request_id": request["request_id"], "accepted": True}
 
     hass.services.async_register("script", "test_fleet", accept, supports_response=SupportsResponse.ONLY)
-    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": {"entity_id": GRID}}})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

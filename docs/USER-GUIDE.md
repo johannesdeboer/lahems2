@@ -48,6 +48,15 @@ Start the same setup wizard from **Add integration**.
    power sign convention.
 4. Review the selected entities, readings and availability, then save.
 
+**Short setup for a battery-only home.** Turn off **Set up heating** on the first
+screen. LAHEMS2 then skips the temperature and heating screens, and the grid
+meter becomes optional: choose an import price, add one battery, review and
+save (four screens). Heating advice and the room forecast show as unavailable,
+Data Status lists the indoor temperature, thermostat and grid meter as
+**Missing source**, and the battery plans hold. Without a grid meter LAHEMS2
+stays in Shadow Mode: **Operating mode** refuses Live Mode until you add one
+under **Grid and tariffs**. You can add heating inputs later under Configure.
+
 ### Edit one section or reuse Home Assistant Energy
 
 Open **Settings → Devices & services → LAHEMS2 → Configure**. Choose

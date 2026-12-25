@@ -14,7 +14,9 @@ from custom_components.lahems2.const import BINDINGS, DOMAIN, LIVE, OPERATING_MO
 
 
 async def _entry(hass, mode):
-    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: mode}})
+    # Live Mode can only be chosen with a grid meter (T-038).
+    grid = {BINDINGS: {"grid_meter": {"entity_id": "sensor.grid_power"}}}
+    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: mode}, **grid})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

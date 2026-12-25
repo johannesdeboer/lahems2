@@ -240,9 +240,10 @@
     "step": {
       "area": {
         "title": "Heating zone",
-        "description": "Choose an area to see nearby temperature sensors first, or leave it blank to start with all areas.",
+        "description": "Choose an area to see nearby temperature sensors first, or leave it blank to start with all areas. Turn off heating for a home with only a battery and a price sensor: setup then skips the temperature and heating screens.",
         "data": {
-          "area": "Preferred area"
+          "area": "Preferred area",
+          "heating": "Set up heating"
         }
       },
       "area_temperatures": {
@@ -290,7 +291,7 @@
       },
       "energy": {
         "title": "Grid, prices, solar and EV",
-        "description": "Confirm one primary grid meter. You can leave prices blank and add them later.\n\n{suggestions}",
+        "description": "Confirm one primary grid meter. Without a grid meter LAHEMS2 stays in Shadow Mode. You can leave prices blank and add them later.\n\n{suggestions}",
         "data": {
           "grid_meter": "Primary grid meter",
           "import_price": "Import price",
@@ -707,7 +708,7 @@
       },
       "operating_mode": {
         "title": "Operating mode",
-        "description": "Shadow Mode monitors and plans. Live Mode allows mapped battery commands and reviewed fleet dispatch. An accepted fleet request remains under its controller until expiry. Saving this setting never sends a device command.",
+        "description": "Shadow Mode monitors and plans. Live Mode allows mapped battery commands and reviewed fleet dispatch. An accepted fleet request remains under its controller until expiry. Saving this setting never sends a device command. Live Mode needs a primary grid meter.",
         "data": {
           "operating_mode": "Mode"
         }
@@ -740,7 +741,8 @@
       "duplicate_phase_meter": "Use a different entity for each phase measurement.",
       "shared_meter_source": "Choose separate entities for the primary and backup meter.",
       "storage_used_for_ev": "This source is already used by the EV. Choose another source.",
-      "storage_used_for_battery": "This EV source is configured as a home battery. Remove that battery from Home batteries before saving the EV."
+      "storage_used_for_battery": "This EV source is configured as a home battery. Remove that battery from Home batteries before saving the EV.",
+      "live_mode_needs_grid_meter": "Live Mode needs a fresh primary grid meter. Add one under Grid and tariffs first; until then LAHEMS2 stays in Shadow Mode."
     },
     "abort": {
       "no_control_batteries": "Add a battery under Home batteries first.",

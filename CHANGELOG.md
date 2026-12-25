@@ -7,6 +7,10 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Setup has a short path for a home with only a battery and a price sensor: turn off
+  **Set up heating** on the first screen and finish in four screens. Such a home stays
+  in Shadow Mode; Live Mode needs a grid meter.
+
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
 
 - Configure saves the household profile in one place. On the first start after the

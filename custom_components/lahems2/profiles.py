@@ -1,58 +1,69 @@
-"""Battery brand profiles for LAHEMS2."""
+"""Read-only battery sensor hints for registered devices."""
 
-import os
+import logging
 from pathlib import Path
-from typing import Dict, Any
+
+import voluptuous as vol
+import yaml
 
 from .const import BATTERY_ROLES
 
-def load_profiles() -> Dict[str, Any]:
-    """Load battery brand profiles from YAML files."""
+_LOGGER = logging.getLogger(__name__)
+_DIRECTORY = Path(__file__).with_name("profiles")
+_UNITS = {"battery_power": "W", "battery_soc": "%"}
+_TEXT = vol.All(str, vol.Strip, vol.Length(min=1))
+_SCHEMA = vol.Schema(
+    {
+        "manufacturer": _TEXT,
+        "platform": _TEXT,
+        "models": vol.All([_TEXT], vol.Length(min=1), vol.Unique()),
+        "roles": [{
+            "role": vol.In(_UNITS),
+            "unit": _TEXT,
+            "unique_id_suffix": _TEXT,
+        }],
+    },
+    required=True,
+)
+
+
+def validate_profile(data):
+    """Require one distinct sensor per required battery reading."""
+    profile = _SCHEMA(data)
+    roles = {}
+    suffixes = set()
+    for hint in profile["roles"]:
+        key = hint["role"]
+        if key in roles:
+            raise vol.Invalid(f"Duplicate role {key}")
+        if hint["unit"] != _UNITS[key]:
+            raise vol.Invalid(f"Invalid unit for {key}")
+        suffix = hint["unique_id_suffix"]
+        if suffix in suffixes:
+            raise vol.Invalid("Duplicate sensor suffix")
+        suffixes.add(suffix)
+        roles[key] = hint
+    for key, role in BATTERY_ROLES.items():
+        if role.required and key not in roles:
+            raise vol.Invalid(f"Missing role {key}")
+    profile["roles"] = roles
+    return profile
+
+
+def load_profiles(directory=_DIRECTORY):
+    """Build an index in an executor. Leave ambiguous devices to manual setup."""
     profiles = {}
-    
-    # Get the directory where this file is located
-    profile_dir = Path(__file__).parent / "profiles"
-    
-    # Check if the profiles directory exists
-    if not profile_dir.exists():
-        return profiles
-    
-    # Load each YAML file in the profiles directory
-    for yaml_file in profile_dir.glob("*.yaml"):
+    for path in sorted(directory.glob("*.yaml")):
         try:
-            import yaml
-            with open(yaml_file, 'r') as f:
-                profile_data = yaml.safe_load(f)
-                if profile_data:
-                    # Use the filename (without .yaml) as the key
-                    profile_key = yaml_file.stem
-                    profiles[profile_key] = profile_data
-        except Exception:
-            # If there's an error loading a profile, skip it
+            profile = validate_profile(yaml.safe_load(path.read_text(encoding="utf-8")))
+        except (OSError, UnicodeError, yaml.YAMLError, vol.Invalid) as err:
+            _LOGGER.warning("Skipping battery profile %s: %s", path.name, err)
             continue
-    
+        for model in profile["models"]:
+            key = (profile["platform"], profile["manufacturer"], model)
+            if key in profiles:
+                _LOGGER.warning("Ambiguous battery profile for %s", key)
+                profiles[key] = {}
+            else:
+                profiles[key] = profile["roles"]
     return profiles
-
-def get_profile(profile_name: str) -> Dict[str, Any]:
-    """Get a specific battery profile by name."""
-    profiles = load_profiles()
-    return profiles.get(profile_name, {})
-
-def get_battery_bindings(profile_name: str, battery_type: str) -> Dict[str, Any]:
-    """Get bindings for a specific battery type from a profile."""
-    profile = get_profile(profile_name)
-    if not profile:
-        return {}
-    
-    # Look for battery-specific bindings
-    batteries = profile.get("batteries", {})
-    battery_info = batteries.get(battery_type, {})
-    
-    # Return the bindings for this battery type
-    return battery_info.get("bindings", {})
-
-def get_default_bindings(battery_type: str) -> Dict[str, Any]:
-    """Get default bindings for a battery type."""
-    # This would be implemented based on the battery type
-    # For now, return empty dict as we're focusing on the structure
-    return {}

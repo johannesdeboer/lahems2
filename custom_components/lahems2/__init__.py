@@ -46,11 +46,6 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     websocket_api.async_register_command(hass, websocket_fleet_dispatch)
     websocket_api.async_register_command(hass, websocket_fleet_test)
     websocket_api.async_register_command(hass, websocket_subscribe_snapshot)
-    
-    # Load profiles early to make them available for setup
-    from .profiles import load_profiles
-    hass.data["lahems2_profiles"] = load_profiles()
-    
     return True
 
 

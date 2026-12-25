@@ -250,6 +250,6 @@ class Sources:
         identity = self.storage_identity(first)
         return first == second or bool(identity and identity in {ev_source, self.storage_identity(second)})
 
-    def load_battery_profiles(self):
+    async def async_load_battery_profiles(self):
         """Load battery profiles for discovery."""
-        return load_profiles()
+        return await self.inputs.hass.async_add_executor_job(load_profiles)

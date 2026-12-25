@@ -4,7 +4,7 @@ title: "Add validated battery brand profiles"
 executor: codex
 size: M
 phase: 2
-status: done
+status: review
 shape: ship
 depends_on: [T-035]
 files: [custom_components/lahems2/sources.py, docs/USER-GUIDE.md, docs/CONTEXT.md, CHANGELOG.md]
@@ -31,3 +31,4 @@ See reports/T-034.md and the Profile and roles section(s) of docs/CONTEXT.md.
 ## Log
 
 - 2026-12-24: Drafted in T-034.
+- 2026-12-24: Validated EcoFlow and Sessy sensor hints, moved loading to the executor and documented evidence. Full suite passed (165 tests and 5 subtests).

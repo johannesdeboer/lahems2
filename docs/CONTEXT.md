@@ -54,6 +54,12 @@ The profile lives only in `entry.data` (entry version 2); `entry.options` stays 
 `async_migrate_entry` moves a version 1 profile from `options` into `data`.
 `inputs.input_bindings(profile)` yields every (key, label, role, binding, battery index).
 
+For discovery, `await sources.async_load_battery_profiles()` reads bundled YAML
+in the executor. Look up `(platform, manufacturer, model)` exactly. Each role
+gives a unit and a literal unique ID suffix to check on sensors of one device.
+Missing or empty matches leave manual setup available. Profiles provide no
+control permissions and do not change the stored profile.
+
 ## Inputs and readings
 
 `inputs.py` class `Inputs(hass)`: reads states, units, freshness and areas for

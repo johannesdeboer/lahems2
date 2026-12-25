@@ -1,11 +1,10 @@
-# Sessy battery profile
-# This is a placeholder file - actual implementation details will be added later
-# See T-036 for more information
-
-# Example structure:
-# batteries:
-#   "Sessy 10kWh":
-#     bindings:
-#       battery_power: sensor.sessy_10kwh_power
-#       battery_soc: sensor.sessy_10kwh_soc
-#       battery_schedule: sensor.sessy_10kwh_schedule
+manufacturer: Sessy
+platform: sessy
+models: [Sessy Battery]
+roles:
+  - role: battery_power
+    unit: W
+    unique_id_suffix: "-sensor-power"
+  - role: battery_soc
+    unit: "%"
+    unique_id_suffix: "-sensor-stateofcharge"

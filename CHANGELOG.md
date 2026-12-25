@@ -7,9 +7,10 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
-- Battery setup suggests measurements from matching device profiles for review and correction.
-
+- Document read-only battery profiles for EcoFlow Stream and Sessy devices.
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
+
+- Battery setup suggests measurements from matching device profiles for review and correction.
 
 - Configure saves the household profile in one place. On the first start after the
   update, LAHEMS2 moves your saved settings there; Live Mode stays as it was.

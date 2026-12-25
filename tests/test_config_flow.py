@@ -78,13 +78,10 @@ async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, househo
     entry.add_to_hass(hass)
     device = dr.async_get(hass).async_get_or_create(
         config_entry_id=entry.entry_id, identifiers={("test", "pack")},
-        manufacturer="Example", model="Pack",
+        manufacturer="EcoFlow", model="Stream AC",
     )
-    hass.data["lahems2_profiles"] = {"example": {"batteries": {"Pack": {
-        "bindings": {"battery_power": "meter"},
-    }}}}
     proposed = er.async_get(hass).async_get_or_create(
-        "sensor", "test", "pack_meter", device_id=device.id, translation_key="meter",
+        "sensor", "ecoflow_cloud", "pack-powGetBpCms", device_id=device.id,
     ).entity_id
     hass.states.async_set(proposed, "0", {"device_class": "power", "unit_of_measurement": "W"})
     second_power = "sensor.second_battery_power"

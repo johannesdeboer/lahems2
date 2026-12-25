@@ -167,29 +167,34 @@ async def test_storage_identity_ignores_empty_ids(hass):
 
 
 async def test_profile_requires_metadata_and_unique_compatible_siblings(hass):
-    device, ids = device_with(hass, "Storage", {
-        "sensor.net": (POWER, False), "sensor.aux": (POWER, False),
-        "sensor.level": ({"unit_of_measurement": "%"}, False),
-        "sensor.wrong": ({"device_class": "power", "unit_of_measurement": "A"}, False),
-        "sensor.disabled": (POWER, True),
-    })
-    hass.data["lahems2_profiles"] = {"example": {"batteries": {"Pack": {"bindings": {
-        "battery_power": "net_power", "battery_soc": "charge", "control": "enable",
-    }}}}}
+    device, _ = device_with(hass, "Storage", {})
     registry = er.async_get(hass)
-    for name in ("net", "wrong", "disabled"):
-        registry.async_update_entity(ids[name], translation_key="net_power")
-    registry.async_update_entity(ids["level"], translation_key="charge")
+
+    def sensor(unique_id, attributes, *, platform="sessy", disabled=False):
+        entry = registry.async_get_or_create(
+            "sensor", platform, unique_id, device_id=device.id,
+            disabled_by=er.RegistryEntryDisabler.USER if disabled else None,
+        )
+        hass.states.async_set(entry.entity_id, "1", attributes)
+        return entry.entity_id
+
+    power = sensor("pack-sensor-power", POWER)
+    soc = sensor("pack-sensor-stateofcharge", {"unit_of_measurement": "%"})
+    sensor("other-sensor-power", POWER, platform="test")
+    sensor("wrong-sensor-power", {**POWER, "unit_of_measurement": "kW"})
+    sensor("disabled-sensor-power", POWER, disabled=True)
+    sensor("auxiliary", POWER)
     source = sources(hass)
+    source._profiles = await source.async_load_battery_profiles()
     assert source.single_battery_defaults(None) == {}
     assert source.device_defaults(device.id, BATTERY_ROLES) == {}
-    dr.async_get(hass).async_update_device(device.id, manufacturer="Example", model="Pack")
-    expected = {"battery_power": ids["net"], "battery_soc": ids["level"]}
+    dr.async_get(hass).async_update_device(device.id, manufacturer="Sessy", model="Sessy Battery")
+    expected = {"battery_power": power, "battery_soc": soc}
     assert source.single_battery_defaults(None) == expected
-    assert source.single_battery_defaults(ids["net"]) == {}
+    assert source.single_battery_defaults(power) == {}
     assert source.battery_defaults(None, device.id) == expected
-    registry.async_update_entity(ids["aux"], translation_key="net_power")
-    assert source.battery_defaults(None, device.id) == {"battery_soc": ids["level"]}
+    sensor("second-sensor-power", POWER)
+    assert source.battery_defaults(None, device.id) == {"battery_soc": soc}
 
 
 async def test_energy_storage_does_not_borrow_other_devices_or_rows(hass):

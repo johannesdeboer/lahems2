@@ -137,3 +137,22 @@ async def test_battery_and_fleet_commands_share_lock(hass, hass_ws_client):
             "id": 2, "type": "lahems2/fleet_dispatch", "mode": "zero_grid", "request_id": "reviewed",
         })
         assert (await client.receive_json())["error"]["code"] == "busy"
+
+
+async def test_live_entry_without_a_battery_record_must_confirm_again(hass, hass_ws_client):
+    """Migration: Live entries saved before commissioning keep Live Mode but cannot command until checked."""
+    battery = {BINDINGS: {"battery_power": {"entity_id": "sensor.battery_power"}},
+               "control": {"enabled": True, "entity": {"entity_id": "select.battery_mode"}, "modes": {"pause": "idle"}}}
+    hass.states.async_set("select.battery_mode", "charge", {"options": ["idle", "charge"]})
+    hass.services.async_register("select", "select_option", lambda call: pytest.fail("command sent"))
+    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: LIVE}, "batteries": [battery]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "lahems2/battery_mode", "battery": "sensor.battery_power", "mode": "pause"})
+    assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
+
+    _, result = await _operating_mode(hass, entry, LIVE)
+    assert result["step_id"] == "live_mode_confirm"
+    assert "Measured power is missing" in result["description_placeholders"]["readiness"]

@@ -7,6 +7,11 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Live Mode now needs a passed readiness check for every home battery: fresh
+  power and state of charge, a set power sign and limits, and an owned controller.
+  Changing a battery's mapping voids its check and blocks its commands until you
+  confirm Live Mode again. Existing Live profiles must confirm once after the update.
+
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
 
 - Configure saves the household profile in one place. On the first start after the

@@ -14,7 +14,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.http import current_request
 from homeassistant.util.dt import utcnow
 
-from .battery_control import CONTROL, MODES, SELECT_DOMAINS, mode_options
+from .battery_control import CONTROL, MODES, SELECT_DOMAINS, commissioned, mode_options
+from .commissioning import assess, record
 from .const import (
     AREA,
     BACKUP,
@@ -510,7 +511,9 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
     async def async_step_operating_mode(self, user_input=None):
         """Save the command permission without applying a device action."""
         if user_input is not None:
-            if user_input[OPERATING_MODE] == LIVE and not live_mode_enabled(self._previous):
+            if user_input[OPERATING_MODE] == LIVE and not (
+                live_mode_enabled(self._previous) and all(map(commissioned, self._profile[BATTERIES]))
+            ):
                 return await self.async_step_live_mode_confirm()
             self._replace_settings((OPERATING_MODE,), user_input)
             return self._finish()
@@ -521,13 +524,31 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
         )
 
     async def async_step_live_mode_confirm(self, user_input=None):
-        """Enable Live Mode only after an explicit confirmation; otherwise keep Shadow Mode."""
+        """Enable Live Mode only after confirmation and a passed readiness check for every battery."""
+        now = utcnow()
+        batteries = self._profile[BATTERIES]
+        # Read-only: the check reads states and the registry and sends nothing.
+        checks = [assess(self.hass, self._profile, battery, now) for battery in batteries]
+        errors = {}
         if user_input is not None:
             if not user_input["confirm"]:
                 return self.async_abort(reason="live_mode_not_confirmed")
-            self._replace_settings((OPERATING_MODE,), {OPERATING_MODE: LIVE})
-            return self._finish()
-        return self._form("live_mode_confirm", {vol.Required("confirm", default=False): selector.BooleanSelector()})
+            if any(check["reasons"] for check in checks):
+                errors["base"] = "battery_not_ready"
+            else:
+                self._profile[BATTERIES] = [
+                    record(battery, check, now) for battery, check in zip(batteries, checks, strict=True)
+                ]
+                self._replace_settings((OPERATING_MODE,), {OPERATING_MODE: LIVE})
+                return self._finish()
+        rows = [
+            f"- **{escape(name)}**: {escape(' '.join(check['reasons'])) or 'ready'}"
+            for name, check in zip(self._inputs.battery_names(batteries), checks, strict=True)
+        ]
+        return self._form(
+            "live_mode_confirm", {vol.Required("confirm", default=False): selector.BooleanSelector()},
+            user_input, errors, {"readiness": "\n".join(rows) or "- no home batteries"},
+        )
 
     async def async_step_dashboard(self, user_input=None):
         """Switch sidebar entries after importing the editable dashboard."""

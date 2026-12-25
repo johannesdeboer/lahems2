@@ -7,6 +7,8 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- The overview shows translated Data status labels such as “Check inputs” instead of internal names.
+
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
 
 - Configure saves the household profile in one place. On the first start after the

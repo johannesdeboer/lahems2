@@ -211,6 +211,34 @@ def look(api: Api, out: Path, check) -> None:
                 page.screenshot(path=out / f"{url}-{size}.png")
                 check(f"{name} opens", bool(text) and not errors, "; ".join(errors) or ("" if text else "empty page"))
                 check(f"{name} shows no internal names", not raw_keys(text), ", ".join(raw_keys(text)))
+                if url == "lahems2-overview":
+                    labels = {"ready": "Ready", "check_inputs": "Check inputs",
+                              "unavailable": "Unavailable", "unknown": "Unknown"}
+                    # Exercise each state without changing the HA sensor or its attributes.
+                    rendered = panel.evaluate("""(panel, states) => {
+                      const original = panel.sources;
+                      try {
+                        return states.map(state => {
+                          panel.sources = {...original, data_status: {...original.data_status, state}};
+                          panel.renderOverview();
+                          return panel.attention.querySelector("p").textContent;
+                        });
+                      } finally {
+                        panel.sources = original;
+                        panel.renderOverview();
+                      }
+                    }""", list(labels))
+                    for state, label in zip(labels, rendered, strict=True):
+                        check(f"{name} labels {state}", label == labels[state], label)
+                    translated, fallback = panel.evaluate("""panel => {
+                      const entity = {...panel.sources.data_status, state: "check_inputs"};
+                      const label = formatEntityState => panel.dataStatusLabel.call(
+                        {_hass: {formatEntityState}}, entity
+                      );
+                      return [label(() => "Controleer invoer"), label(sensor => sensor.state)];
+                    }""")
+                    check(f"{name} uses the translated state", translated == "Controleer invoer", translated)
+                    check(f"{name} handles a raw state", fallback == "Check inputs", fallback)
             if size == "desktop":
                 page.goto(f"{api.base}/lahems2-overview")
                 panel = page.locator(PANELS["lahems2-overview"])

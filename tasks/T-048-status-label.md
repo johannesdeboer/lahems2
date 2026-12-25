@@ -4,7 +4,7 @@ title: "Show translated Data status on the overview"
 executor: codex
 size: M
 phase: 2
-status: backlog
+status: review
 shape: ship
 depends_on: [T-051]
 files: [custom_components/lahems2/dashboard.js, custom_components/lahems2/translations/en.json, scripts/test_run.py, docs/CONTEXT.md, CHANGELOG.md]
@@ -31,3 +31,4 @@ See reports/T-034.md and the Frontend panels section(s) of docs/CONTEXT.md.
 ## Log
 
 - 2026-12-24: Drafted in T-034.
+- 2026-12-24: Formatted Data status with readable fallbacks and tested both widths. All 25 browser checks, 159 tests and 5 subtests passed.

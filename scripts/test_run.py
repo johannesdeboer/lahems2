@@ -3,7 +3,9 @@
   .venv/bin/python scripts/test_run.py [--out FOLDER]
 
 Starts Home Assistant from requirements-test.txt, completes the setup wizard, opens the panels
-on a desktop and a phone size, changes a reading and checks that the screen follows. Writes report.md,
+on a desktop and a phone size, changes a reading and checks that the screen follows. Then it removes
+the entry, runs the short setup (one battery and a price, no heating or grid meter) and opens the
+panels again. Writes report.md,
 screenshots and the Home Assistant log to FOLDER (default: the coordinator's job folder, else a
 temporary folder). Exits with 1 when a check fails. Nothing here can reach a real device.
 
@@ -53,6 +55,12 @@ ANSWERS = {
         "reserve": 10,
         "power_sign": "positive_charge",
     },
+}
+# The short path: heating off on the first screen, a price and one battery, no grid meter.
+SHORT_ANSWERS = {
+    "area": {"heating": False},
+    "energy": {"import_price": "sensor.electricity_price", "tariff_max_age_minutes": 60},
+    "battery": ANSWERS["battery"],
 }
 CONFIG = """
 homeassistant: {time_zone: Europe/Amsterdam, latitude: 52.0, longitude: 5.0, country: NL, currency: EUR}
@@ -127,7 +135,7 @@ class Api:
     def __init__(self, base: str) -> None:
         self.base, self.client, self.tokens = base, f"{base}/", {}
 
-    def call(self, path: str, data: dict | None = None, form: bool = False):
+    def call(self, path: str, data: dict | None = None, form: bool = False, method: str | None = None):
         headers = {"Content-Type": "application/x-www-form-urlencoded" if form else "application/json"}
         if self.tokens:
             headers["Authorization"] = f"Bearer {self.tokens['access_token']}"
@@ -135,7 +143,8 @@ class Api:
         if data is not None:
             body = (urllib.parse.urlencode(data) if form else json.dumps(data)).encode()
         try:
-            with urllib.request.urlopen(urllib.request.Request(self.base + path, body, headers), timeout=20) as reply:
+            request = urllib.request.Request(self.base + path, body, headers, method=method)
+            with urllib.request.urlopen(request, timeout=20) as reply:
                 return json.loads(reply.read() or "null")
         except urllib.error.HTTPError as err:
             raise RuntimeError(f"{path}: {err.code} {err.read().decode()[:400]}") from err
@@ -161,7 +170,7 @@ class Api:
         self.call("/api/onboarding/analytics", {})
         self.call("/api/onboarding/integration", {"client_id": self.client, "redirect_uri": self.client})
 
-    def set_up(self) -> list[str]:
+    def set_up(self, answers: dict = ANSWERS) -> list[str]:
         """Walk the wizard; returns each step with the fields it requires."""
         path = "/api/config/config_entries/flow"
         step, seen = self.call(path, {"handler": "lahems2"}), []
@@ -170,14 +179,14 @@ class Api:
                 raise RuntimeError(f"setup stuck at step {step['step_id']}: {step.get('errors')}")
             required = [f["name"] for f in step["data_schema"] if f.get("required") and "default" not in f]
             seen.append(step["step_id"] + (f" (requires {', '.join(required)})" if required else ""))
-            step = self.call(f"{path}/{step['flow_id']}", ANSWERS.get(step["step_id"], {}))
+            step = self.call(f"{path}/{step['flow_id']}", answers.get(step["step_id"], {}))
         if step["type"] != "create_entry":
             raise RuntimeError(f"setup ended with {step['type']}: {step.get('reason')}")
         return seen
 
 
-def look(api: Api, out: Path, check) -> None:
-    """Open the panels like a user would."""
+def look(api: Api, out: Path, check, run: str = "") -> None:
+    """Open the panels like a user would; `run` names the short setup's checks and screenshots."""
     from playwright.sync_api import sync_playwright
 
     tokens = api.tokens | {
@@ -192,7 +201,7 @@ def look(api: Api, out: Path, check) -> None:
             page.on("pageerror", lambda err, errors=errors: errors.append(str(err)))
 
             def failure(label: str, err: Exception) -> str:
-                path = out / f"{label}-{size}-failure.png"
+                path = out / f"{label}-{size}{run and f'-{run}'}-failure.png"
                 reason = "; ".join([str(err).splitlines()[0], *errors])
                 try:
                     page.screenshot(path=path, timeout=5000)
@@ -201,7 +210,7 @@ def look(api: Api, out: Path, check) -> None:
                 return f"{reason} (see {path.name})"
 
             for url, tag in PANELS.items():
-                name = f"{url} on {size}"
+                name = f"{url} on {size}{run and f' ({run})'}"
                 errors.clear()
                 try:
                     page.goto(f"{api.base}/{url}")
@@ -218,7 +227,7 @@ def look(api: Api, out: Path, check) -> None:
                     pass
                 page.wait_for_timeout(1500)
                 text = panel.evaluate(VISIBLE_TEXT)
-                page.screenshot(path=out / f"{url}-{size}.png")
+                page.screenshot(path=out / f"{url}-{size}{run and f'-{run}'}.png")
                 check(f"{name} opens", bool(text) and not errors, "; ".join(errors) or ("" if text else "empty page"))
                 check(f"{name} shows no internal names", not raw_keys(text), ", ".join(raw_keys(text)))
                 if url == "lahems2-overview":
@@ -249,7 +258,7 @@ def look(api: Api, out: Path, check) -> None:
                     }""")
                     check(f"{name} uses the translated state", translated == "Controleer invoer", translated)
                     check(f"{name} handles a raw state", fallback == "Check inputs", fallback)
-            if size == "desktop":
+            if size == "desktop" and not run:
                 errors.clear()
                 try:
                     page.goto(f"{api.base}/lahems2-overview")
@@ -299,6 +308,15 @@ def main() -> int:
             state = entries[0]["state"] if entries else "missing"
             check("LAHEMS2 is loaded", state == "loaded", state)
             look(api, out, check)
+
+            api.call(f"/api/config/config_entries/entry/{entries[0]['entry_id']}", method="DELETE")
+            steps = api.set_up(SHORT_ANSWERS)
+            check("short setup completes in fewer than six steps", len(steps) < 6,
+                  f"{len(steps)} steps: " + " → ".join(steps))
+            entries = api.call("/api/config/config_entries/entry?domain=lahems2")
+            state = entries[0]["state"] if entries else "missing"
+            check("LAHEMS2 is loaded after the short setup", state == "loaded", state)
+            look(api, out, check, "short")
         except Exception as err:  # noqa: BLE001 - every failure belongs in the report
             check("the run finishes", False, f"{type(err).__name__}: {err}")
         finally:

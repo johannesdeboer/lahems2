@@ -14,7 +14,9 @@ from custom_components.lahems2.const import BINDINGS, DOMAIN, LIVE, OPERATING_MO
 
 
 async def _entry(hass, mode):
-    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: mode}})
+    # Live Mode can only be chosen with a grid meter (T-038).
+    grid = {BINDINGS: {"grid_meter": {"entity_id": "sensor.grid_power"}}}
+    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: mode}, **grid})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -145,7 +147,10 @@ async def test_live_entry_without_a_battery_record_must_confirm_again(hass, hass
                "control": {"enabled": True, "entity": {"entity_id": "select.battery_mode"}, "modes": {"pause": "idle"}}}
     hass.states.async_set("select.battery_mode", "charge", {"options": ["idle", "charge"]})
     hass.services.async_register("select", "select_option", lambda call: pytest.fail("command sent"))
-    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: LIVE}, "batteries": [battery]})
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        SETTINGS: {OPERATING_MODE: LIVE}, "batteries": [battery],
+        BINDINGS: {"grid_meter": {"entity_id": "sensor.grid_power"}},  # Live Mode needs a grid meter (T-038).
+    })
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

@@ -1,0 +1,11 @@
+# EcoFlow battery profile
+# This is a placeholder file - actual implementation details will be added later
+# See T-036 for more information
+
+# Example structure:
+# batteries:
+#   "EcoFlow Delta Pro":
+#     bindings:
+#       battery_power: sensor.ecoflow_delta_pro_power
+#       battery_soc: sensor.ecoflow_delta_pro_soc
+#       battery_schedule: sensor.ecoflow_delta_pro_schedule

@@ -10,6 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import BATTERY_ROLES, PHASE_LABELS, ROLES
 from .inputs import Inputs, matches_role
 from .model import numeric_value
+from .profiles import load_profiles
 
 V2G_INPUTS = {
     "ev_power": "sensor.charger_real_charging_power",
@@ -248,3 +249,7 @@ class Sources:
             return False
         identity = self.storage_identity(first)
         return first == second or bool(identity and identity in {ev_source, self.storage_identity(second)})
+
+    def load_battery_profiles(self):
+        """Load battery profiles for discovery."""
+        return load_profiles()

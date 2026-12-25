@@ -1,0 +1,11 @@
+# Sessy battery profile
+# This is a placeholder file - actual implementation details will be added later
+# See T-036 for more information
+
+# Example structure:
+# batteries:
+#   "Sessy 10kWh":
+#     bindings:
+#       battery_power: sensor.sessy_10kwh_power
+#       battery_soc: sensor.sessy_10kwh_soc
+#       battery_schedule: sensor.sessy_10kwh_schedule

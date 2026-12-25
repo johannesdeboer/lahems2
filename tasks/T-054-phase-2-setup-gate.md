@@ -38,6 +38,11 @@ test -s reports/T-054.md
 Install from the next beta (T-050) if it includes T-038, or copy `custom_components/lahems2` from
 `next` onto the test machine. Don't put host names, IP addresses or real entity ids in the report.
 
+## Insights
+
+- 2026-12-25, from T-038: setting up with a battery and a price only takes 4 screens: turn off **Set up heating** on the first screen, then energy (import price), battery, review.
+- 2026-12-25, from T-038: battery and price only takes 4 screens: turn off **Set up heating** on the first screen.
+
 ## Log
 
 - 2026-12-24: Drafted on the owner's request after T-034 (claude).

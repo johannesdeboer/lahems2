@@ -132,7 +132,10 @@ async def test_commissioning_gates_manual_mode_and_survives_restart(hass, hass_w
         hass.states.async_set(SELECT, call.data["option"], {"options": ["idle", "charge"]})
 
     hass.services.async_register("select", "select_option", select_option)
-    entry = MockConfigEntry(domain=DOMAIN, version=2, data={BATTERIES: [battery], SETTINGS: {OPERATING_MODE: SHADOW}})
+    entry = MockConfigEntry(domain=DOMAIN, version=2, data={
+        BATTERIES: [battery], SETTINGS: {OPERATING_MODE: SHADOW},
+        BINDINGS: {"grid_meter": {"entity_id": "sensor.grid_power"}},  # Live Mode needs a grid meter (T-038).
+    })
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

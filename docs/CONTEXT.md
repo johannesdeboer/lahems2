@@ -35,6 +35,8 @@ top-level folder.
   the overview updates from import to export. The printed folder (override with `--out FOLDER`)
   contains `report.md`, screenshots and `home-assistant.log`. Failed checks, including websocket
   errors, return exit code 1. Look for `*-failure.png` on a panel or grid refresh timeout.
+  It then removes the entry, repeats setup on the short path (battery and price only) and
+  opens the panels again; those checks and screenshots carry a `short` suffix.
 
 - Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
 - Lint and format checks: `pre-commit run --all-files` (`.pre-commit-config.yaml`: ruff
@@ -163,7 +165,13 @@ record's fingerprint (hash of all other battery settings), so any remap voids it
 grid and tariffs, solar, EV, home batteries, operating mode, Energy sources).
 The options flow's `_finish` writes the profile to `entry.data` and schedules a
 reload. Step ids and field labels are in `translations/en.json` under `config` and
-`options`. Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
+`options`. Setup: area → (area_temperatures) → temperatures → heat → energy →
+(battery) → review. Turning off `heating` on the area step sets `_short`: it
+jumps to energy, then battery, then review (four screens). `_roles()` makes
+`SHORT_SETUP_OPTIONAL` (indoor temperature, thermostat, grid meter) optional on
+that path and, in Configure, for entries saved without them; their `Role` stays
+`required=True`, so Data Status reports them as Missing source. `operating_mode`
+refuses Live Mode (`live_mode_needs_grid_meter`) without a grid meter. Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
 Initial battery setup previews a single recognised device. Configure lets users
 choose a device or Energy source. Only submitted values become bindings.
 Tests: `tests/test_milestone.py` drives the flows with a real HA test instance;

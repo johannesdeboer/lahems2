@@ -8,6 +8,9 @@ from the `next` branch; Marketplace (HACS) offers them only when
 ## [Unreleased]
 
 - Manual battery mode changes are refused, with the reason on the battery card, when the battery's measured power or state of charge is missing or more than two minutes old.
+- Setup has a short path for a home with only a battery and a price sensor: turn off
+  **Set up heating** on the first screen and finish in four screens. Such a home stays
+  in Shadow Mode; Live Mode needs a grid meter.
 - Live Mode now needs a passed readiness check for every home battery: fresh
   power and state of charge, a set power sign and limits, and an owned controller.
   Changing a battery's mapping voids its check and blocks its commands until you

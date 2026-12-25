@@ -4,7 +4,7 @@ title: "Suggest battery bindings from registered devices"
 executor: codex
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: [T-036, T-038]
 files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/const.py, custom_components/lahems2/translations/en.json, tests/test_config_flow.py, docs/CONTEXT.md, CHANGELOG.md, custom_components/lahems2/sources.py, tests/test_sources.py]

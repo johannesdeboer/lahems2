@@ -9,8 +9,10 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.util.dt import utcnow
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.lahems2.battery_control import async_clear_lease, async_restore_lease, async_save_lease
-from custom_components.lahems2.const import BINDINGS, DOMAIN, LIVE, OPERATING_MODE, SETTINGS, SHADOW, get_state, live_mode_enabled
+from custom_components.lahems2.battery_control import (
+    CONTROL, async_clear_lease, async_restore_lease, async_save_lease, battery_controls,
+)
+from custom_components.lahems2.const import BATTERIES, BINDINGS, DOMAIN, LIVE, OPERATING_MODE, SETTINGS, SHADOW, get_state, live_mode_enabled
 
 
 async def _entry(hass, mode):
@@ -137,3 +139,79 @@ async def test_battery_and_fleet_commands_share_lock(hass, hass_ws_client):
             "id": 2, "type": "lahems2/fleet_dispatch", "mode": "zero_grid", "request_id": "reviewed",
         })
         assert (await client.receive_json())["error"]["code"] == "busy"
+
+
+async def _controlled_battery(hass, domain):
+    """A Live Mode entry with one battery whose mode select records every service call."""
+    controller = f"{domain}.battery_mode"
+    calls = []
+
+    def select_option(call):
+        calls.append(call.data["option"])
+        hass.states.async_set(controller, call.data["option"], {"options": ["Pause", "Max charge"]})
+
+    hass.states.async_set(controller, "Pause", {"options": ["Pause", "Max charge"]})
+    hass.services.async_register(domain, "select_option", select_option)
+    control = {"enabled": True, "entity": {"entity_id": controller}, "modes": {"pause": "Pause", "max_buy": "Max charge"}}
+    if domain == "input_select":
+        hass.states.async_set("automation.battery_mode", "on")
+        control["guard"] = {"entity_id": "automation.battery_mode"}
+    battery = {BINDINGS: {"battery_power": {"entity_id": "sensor.battery_power"},
+                          "battery_soc": {"entity_id": "sensor.battery_soc"}}, CONTROL: control}
+    entry = MockConfigEntry(domain=DOMAIN, data={SETTINGS: {OPERATING_MODE: LIVE}, BATTERIES: [battery]})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry, calls
+
+
+@pytest.mark.parametrize("domain", ["select", "input_select"])
+@pytest.mark.parametrize(("power", "soc", "reason"), [
+    (None, "50", "No fresh measured power reading"),
+    ("unavailable", "50", "No fresh measured power reading"),
+    ("stale", "50", "No fresh measured power reading"),
+    ("-800", None, "No fresh state of charge reading"),
+    ("-800", "unknown", "No fresh state of charge reading"),
+    ("-800", "stale", "No fresh state of charge reading"),
+])
+async def test_manual_mode_needs_fresh_battery_power_and_soc(hass, hass_ws_client, domain, power, soc, reason):
+    entry, calls = await _controlled_battery(hass, domain)
+    old = (utcnow() - timedelta(minutes=2, seconds=1)).timestamp()
+    for entity_id, value in (("sensor.battery_power", power), ("sensor.battery_soc", soc)):
+        if value is not None:
+            hass.states.async_set(entity_id, "40" if value == "stale" else value,
+                                  timestamp=old if value == "stale" else None)
+    control = battery_controls(hass, entry.data[BATTERIES])[0]
+    assert control["reason"] == reason
+    assert all(mode["reason"] == reason for mode in control["modes"].values())
+
+    client = await hass_ws_client(hass)
+    await client.send_json({"id": 1, "type": "lahems2/battery_mode", "battery": "sensor.battery_power", "mode": "max_buy"})
+    error = (await client.receive_json())["error"]
+    assert (error["code"], error["message"]) == ("mode_unavailable", reason)
+    assert not calls
+    assert hass.states.get(f"{domain}.battery_mode").state == "Pause"
+
+
+@pytest.mark.parametrize("domain", ["select", "input_select"])
+async def test_fresh_manual_mode_still_honours_lock_and_lease(hass, hass_ws_client, domain):
+    entry, calls = await _controlled_battery(hass, domain)
+    hass.states.async_set("sensor.battery_power", "-800")
+    hass.states.async_set("sensor.battery_soc", "50")
+    assert battery_controls(hass, entry.data[BATTERIES])[0]["reason"] is None
+    client = await hass_ws_client(hass)
+    command = {"type": "lahems2/battery_mode", "battery": "sensor.battery_power", "mode": "max_buy"}
+
+    async with get_state(hass).command_lock:
+        await client.send_json({**command, "id": 1})
+        assert (await client.receive_json())["error"]["code"] == "busy"
+    await async_save_lease(hass, entry, utcnow() + timedelta(minutes=15))
+    await client.send_json({**command, "id": 2})
+    assert (await client.receive_json())["error"]["code"] == "busy"
+    assert not calls
+
+    await async_clear_lease(hass, entry)
+    await client.send_json({**command, "id": 3})
+    assert (await client.receive_json())["result"] == {
+        "reported": True, "option": "Max charge", "helper": domain == "input_select"}
+    assert calls == ["Max charge"]

@@ -7,6 +7,7 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Manual battery mode changes are refused, with the reason on the battery card, when the battery's measured power or state of charge is missing or more than two minutes old.
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
 
 - Configure saves the household profile in one place. On the first start after the

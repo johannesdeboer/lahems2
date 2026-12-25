@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from asyncio import Lock
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
 from weakref import WeakValueDictionary
 
@@ -54,6 +54,8 @@ TARIFF_MAX_AGE = "tariff_max_age_minutes"
 PHASE_METER_MAX_AGE = "phase_meter_max_age_minutes"
 METER_RECOVERY_SECONDS = "meter_recovery_seconds"
 DEFAULT_METER_RECOVERY_SECONDS = 30
+# Battery power and SoC must be this recent for Live Mode previews and manual mode changes.
+BATTERY_READING_MAX_AGE = timedelta(minutes=2)
 FRESHNESS_DEFAULTS = {TEMPERATURE_MAX_AGE: 15, TARIFF_MAX_AGE: 15, PHASE_METER_MAX_AGE: 0.25}
 
 

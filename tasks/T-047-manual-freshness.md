@@ -4,7 +4,7 @@ title: "Verify freshness before manual mode changes"
 executor: claude
 size: M
 phase: 2
-status: ready
+status: review
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/battery_control.py, custom_components/lahems2/battery_coordination.py, custom_components/lahems2/const.py, custom_components/lahems2/inputs.py, tests/test_live_mode_safety.py, docs/USER-GUIDE.md, docs/CONTEXT.md, CHANGELOG.md]
@@ -49,3 +49,4 @@ See finding 1 in reports/T-034.md and the Battery commands and Live Mode section
 ## Log
 
 - 2026-12-24: Drafted in T-034.
+- 2026-12-24: claude: battery_controls refuses manual modes without fresh power and SoC (shared BATTERY_READING_MAX_AGE); 14 new tests in test_live_mode_safety.py, fixture fix in test_milestone.py; full suite 173 passed.

@@ -108,7 +108,9 @@ All of these are pure functions or small classes and are tested without HA.
 Safety-critical. Change only when the task's executor is `claude` and it says so.
 `battery_control.py`: `battery_controls(hass, batteries)` finds each battery's
 mode select; `websocket_battery_mode` (admin) sets a mode only in Live Mode, under
-the shared command lock, and refuses during a fleet lease.
+the shared command lock, refuses during a fleet lease, and refuses when the
+battery's power or SoC reading is missing or older than `const.BATTERY_READING_MAX_AGE`
+(2 minutes, shared with `battery_coordination._live_block`).
 `fleet_dispatch.py`: `fleet_offers(...)` and `websocket_fleet_dispatch` (admin)
 hand one reviewed quarter, with an expiring lease and SHA-256 request id, to the
 user's controller script. `fleet_test.py`: read-only `fleet_test_report` for the

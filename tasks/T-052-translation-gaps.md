@@ -4,7 +4,7 @@ title: "Localize remaining setup and entity labels"
 executor: codex
 size: M
 phase: 2
-status: backlog
+status: review
 shape: ship
 depends_on: [T-038]
 files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/const.py, custom_components/lahems2/translations/en.json, tests/test_config_flow.py, docs/CONTEXT.md, CHANGELOG.md, custom_components/lahems2/sensor.py, tests/test_milestone.py]
@@ -31,3 +31,4 @@ See reports/T-034.md and the Config flow, Snapshot coordinator and sensors secti
 ## Log
 
 - 2026-12-24: Drafted in T-034.
+- 2026-12-24: Localized setup choices, previews, mirror and device names while preserving saved values and IDs. Both full runs passed (161 tests).

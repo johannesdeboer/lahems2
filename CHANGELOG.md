@@ -7,6 +7,7 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+- Setup choices, input sensor names and fixed device names now use Home Assistant translations.
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
 
 - Configure saves the household profile in one place. On the first start after the

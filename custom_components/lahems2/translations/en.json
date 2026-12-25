@@ -220,7 +220,23 @@
     "panel_waiting_for_stable_primary_reports": "Waiting for stable primary reports",
     "panel_within_comfort_band": "Within comfort band",
     "panel_zero_grid": "Zero grid",
-    "panel_zero_grid_exchange": "Zero grid exchange"
+    "panel_zero_grid_exchange": "Zero grid exchange",
+    "flow_suggested": "Automatically suggested",
+    "flow_check_matches": "Check the matches below before applying them.",
+    "flow_comfort_target": "Thermostat comfort target",
+    "flow_none": "None",
+    "flow_add_battery": "Add a battery",
+    "flow_not_configured": "Not configured",
+    "flow_grid_sign": "positive means grid import",
+    "flow_no_changes": "No new compatible grid, tariff or solar sources.",
+    "flow_no_tariff": "No tariff sensor selected in Grid & tariffs",
+    "flow_no_power": "No power meters selected",
+    "flow_no_heating": "No space-heating power meter selected in Heating",
+    "flow_no_outdoor": "No outdoor temperature sensor selected",
+    "flow_all": "All",
+    "flow_primary": "Primary P1 meter",
+    "flow_backup": "Backup P1 meter",
+    "flow_battery_role": "Battery {number} · {role}"
   },
   "issues": {
     "stale_live_inputs": {
@@ -335,7 +351,7 @@
       },
       "review": {
         "title": "Review your bindings",
-        "description": "LAHEMS2 runs in **{mode}**. Saving starts read-only monitoring.\n\n{readings}"
+        "description": "LAHEMS2 runs in **Shadow Mode**. Saving starts read-only monitoring.\n\n{readings}"
       }
     },
     "error": {
@@ -755,6 +771,40 @@
         "positive_charge": "Positive power means charging",
         "positive_discharge": "Positive power means discharging"
       }
+    },
+    "phase": {
+      "options": {
+        "unset": "Not confirmed",
+        "l1": "L1",
+        "l2": "L2",
+        "l3": "L3",
+        "balanced": "All three phases (balanced)"
+      }
+    },
+    "schedule_minutes": {
+      "options": {
+        "15": "15 minutes",
+        "60": "60 minutes"
+      }
+    },
+    "operating_mode": {
+      "options": {
+        "shadow": "Shadow Mode",
+        "live": "Live Mode"
+      }
+    },
+    "meter_power_mode": {
+      "options": {
+        "none": "No power sensor",
+        "net": "Net power (one sensor)",
+        "split": "Consumed and produced power (two sensors)"
+      }
+    },
+    "energy_section": {
+      "options": {
+        "grid": "Grid & tariffs",
+        "solar": "Solar"
+      }
     }
   },
   "entity": {
@@ -804,7 +854,210 @@
       },
       "wood_stove": {
         "name": "Cost per kWh of useful heat"
+      },
+      "input_indoor_temperature": {
+        "name": "Primary indoor temperature"
+      },
+      "input_backup_temperature": {
+        "name": "Backup indoor temperature"
+      },
+      "input_outdoor_temperature": {
+        "name": "Outdoor temperature"
+      },
+      "input_thermostat": {
+        "name": "Heat pump thermostat"
+      },
+      "input_heat_pump_power": {
+        "name": "Heat pump power"
+      },
+      "input_heat_pump_energy": {
+        "name": "Heat pump energy"
+      },
+      "input_backup_heater_meter": {
+        "name": "Electric backup heater meter"
+      },
+      "input_pellet_heat_request": {
+        "name": "Pellet heat request"
+      },
+      "input_heat_demand": {
+        "name": "Heat demand"
+      },
+      "input_stove_room_temperature": {
+        "name": "Stove room temperature"
+      },
+      "input_grid_meter": {
+        "name": "Primary grid meter"
+      },
+      "input_import_price": {
+        "name": "Import price"
+      },
+      "input_export_price": {
+        "name": "Export price"
+      },
+      "input_pv_power": {
+        "name": "Measured solar power {number}"
+      },
+      "input_solar_forecast": {
+        "name": "Solar forecast {number}"
+      },
+      "input_ev_power": {
+        "name": "Measured EV power"
+      },
+      "input_ev_connected": {
+        "name": "EV connected"
+      },
+      "input_ev_soc": {
+        "name": "EV state of charge"
+      },
+      "input_ev_departure": {
+        "name": "EV departure"
+      },
+      "input_ev_schedule": {
+        "name": "Scheduled EV power"
+      },
+      "input_demand_forecast": {
+        "name": "Household demand forecast"
+      },
+      "input_heat_pump_demand_forecast": {
+        "name": "Heat pump electricity forecast"
+      },
+      "input_outdoor_temperature_forecast": {
+        "name": "Outdoor temperature forecast"
+      },
+      "input_import_tariff_forecast": {
+        "name": "Import tariff forecast"
+      },
+      "input_export_tariff_forecast": {
+        "name": "Export tariff forecast"
+      },
+      "input_pellet_room_temperatures": {
+        "name": "Pellet stove room temperature {number}"
+      },
+      "input_pellet_room_thermostats": {
+        "name": "Pellet stove room thermostat {number}"
+      },
+      "input_pellet_stock": {
+        "name": "Pellet stock estimate"
+      },
+      "input_phase_net_forecast": {
+        "name": "Net grid forecast by phase"
+      },
+      "input_phase_l1_current": {
+        "name": "L1 current"
+      },
+      "input_phase_l1_power": {
+        "name": "L1 net power"
+      },
+      "input_phase_l1_import": {
+        "name": "L1 import power"
+      },
+      "input_phase_l1_export": {
+        "name": "L1 export power"
+      },
+      "input_phase_l2_current": {
+        "name": "L2 current"
+      },
+      "input_phase_l2_power": {
+        "name": "L2 net power"
+      },
+      "input_phase_l2_import": {
+        "name": "L2 import power"
+      },
+      "input_phase_l2_export": {
+        "name": "L2 export power"
+      },
+      "input_phase_l3_current": {
+        "name": "L3 current"
+      },
+      "input_phase_l3_power": {
+        "name": "L3 net power"
+      },
+      "input_phase_l3_import": {
+        "name": "L3 import power"
+      },
+      "input_phase_l3_export": {
+        "name": "L3 export power"
+      },
+      "input_backup_grid_meter": {
+        "name": "Backup net grid power"
+      },
+      "input_backup_phase_l1_current": {
+        "name": "Backup L1 current"
+      },
+      "input_backup_phase_l1_power": {
+        "name": "Backup L1 net power"
+      },
+      "input_backup_phase_l1_import": {
+        "name": "Backup L1 import power"
+      },
+      "input_backup_phase_l1_export": {
+        "name": "Backup L1 export power"
+      },
+      "input_backup_phase_l2_current": {
+        "name": "Backup L2 current"
+      },
+      "input_backup_phase_l2_power": {
+        "name": "Backup L2 net power"
+      },
+      "input_backup_phase_l2_import": {
+        "name": "Backup L2 import power"
+      },
+      "input_backup_phase_l2_export": {
+        "name": "Backup L2 export power"
+      },
+      "input_backup_phase_l3_current": {
+        "name": "Backup L3 current"
+      },
+      "input_backup_phase_l3_power": {
+        "name": "Backup L3 net power"
+      },
+      "input_backup_phase_l3_import": {
+        "name": "Backup L3 import power"
+      },
+      "input_backup_phase_l3_export": {
+        "name": "Backup L3 export power"
+      },
+      "input_battery_power": {
+        "name": "Measured power"
+      },
+      "input_battery_soc": {
+        "name": "State of charge"
+      },
+      "input_battery_schedule": {
+        "name": "External power schedule"
       }
+    }
+  },
+  "device": {
+    "backup_grid": {
+      "name": "Backup P1 meter"
+    },
+    "temperatures": {
+      "name": "Temperature monitoring"
+    },
+    "heat_pump": {
+      "name": "Heat pump"
+    },
+    "pellet_stove": {
+      "name": "Pellet stove"
+    },
+    "forecasts": {
+      "name": "Planning forecasts"
+    },
+    "grid": {
+      "name": "Electricity grid"
+    },
+    "solar": {
+      "name": "Solar"
+    },
+    "ev": {
+      "name": "Electric vehicle"
+    },
+    "wood_stove": {
+      "name": "Wood stove"
+    },
+    "primary_grid": {
+      "name": "Primary P1 meter"
     }
   }
 }

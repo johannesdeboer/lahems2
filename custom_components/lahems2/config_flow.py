@@ -1,4 +1,4 @@
-"""English setup and options flows for the single heating zone."""
+"""Setup and options flows for the single heating zone."""
 
 from copy import deepcopy
 from dataclasses import replace
@@ -9,7 +9,7 @@ import probatio as vol
 from homeassistant import config_entries
 from homeassistant.components import frontend
 from homeassistant.core import callback
-from homeassistant.helpers import selector
+from homeassistant.helpers import selector, translation
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.http import current_request
 from homeassistant.util.dt import utcnow
@@ -30,7 +30,6 @@ from .const import (
     HIDE_LEGACY_DASHBOARDS,
     LOVELACE_DASHBOARD_PATH,
     LIVE,
-    MODE,
     OPERATING_MODE,
     SHADOW,
     live_mode_enabled,
@@ -57,7 +56,7 @@ from .const import (
 from .energy import timestamp
 from .fleet_dispatch import FLEET
 from .forecast_sources import tariff_binding
-from .inputs import Inputs, matches_role
+from .inputs import Inputs, input_bindings, matches_role
 from .meter_review import PANEL_PATH, reviews
 from .model import numeric_value
 from .sources import Sources
@@ -110,7 +109,27 @@ class _Wizard:
             "mode": "dropdown",
         })
 
-    def _start(self, previous: dict) -> None:
+    @staticmethod
+    def _translated_choice(key, options, *, multiple=False):
+        return selector.SelectSelector({
+            "options": list(options), "translation_key": key,
+            "multiple": multiple, "mode": "dropdown",
+        })
+
+    def _text(self, key):
+        return self._translations[f"component.{DOMAIN}.common.flow_{key}"]
+
+    def _role_name(self, key, number=""):
+        name = self._entity_translations[f"component.{DOMAIN}.entity.sensor.input_{key}.name"]
+        return name.format(number=number).strip()
+
+    async def _start(self, previous: dict) -> None:
+        self._translations = await translation.async_get_translations(
+            self.hass, self.hass.config.language, "common", [DOMAIN]
+        )
+        self._entity_translations = translation.async_get_cached_translations(
+            self.hass, self.hass.config.language, "entity", DOMAIN
+        )
         self._inputs = Inputs(self.hass)
         self._previous = previous
         self._profile = {BINDINGS: {}, BATTERIES: [], SETTINGS: {}}
@@ -160,11 +179,10 @@ class _Wizard:
         source = f"{name} · {entity_id}" if name and name != entity_id else entity_id
         return f"{source} ({detail or reading['status']})"
 
-    @staticmethod
-    def _suggestion_block(lines):
+    def _suggestion_block(self, lines):
         return (
-            "> **Automatically suggested**\n>\n"
-            "> Check the matches below before applying them.\n>\n"
+            f"> **{self._text('suggested')}**\n>\n"
+            f"> {self._text('check_matches')}\n>\n"
             + "\n".join(f"> - {line}" for line in lines)
             if lines else ""
         )
@@ -176,7 +194,7 @@ class _Wizard:
                 continue
             sources = suggestions[key] if isinstance(suggestions[key], list) else [suggestions[key]]
             descriptions = [escape(self._describe_reading(key, role, source)) for source in sources]
-            lines.extend(f"**{role.label}** · {description}" for description in descriptions)
+            lines.extend(f"**{self._role_name(key)}** · {description}" for description in descriptions)
         return self._suggestion_block(lines)
 
     def _validate_bindings(
@@ -373,10 +391,8 @@ class _Wizard:
             vol.Optional("schedule_sign"): selector.SelectSelector({
                 "options": ["positive_charge", "positive_discharge"], "translation_key": "power_sign",
             }),
-            vol.Optional("schedule_minutes"): self._choice({
-                "15": "15 minutes", "60": "60 minutes",
-            }),
-            vol.Optional("phase"): self._choice({"unset": "Not confirmed", **PHASES}),
+            vol.Optional("schedule_minutes"): self._translated_choice("schedule_minutes", ["15", "60"]),
+            vol.Optional("phase"): self._translated_choice("phase", ["unset", *PHASES]),
         }
         if not self._section_mode:
             fields[vol.Optional("add_another", default=False)] = selector.BooleanSelector()
@@ -455,7 +471,14 @@ class _Wizard:
             return self._finish()
         rows = []
         readings = self._inputs.snapshot(self._profile)["roles"]
-        for label, reading in readings.items():
+        numbers = {}
+        for key, label, role, binding, battery_index in input_bindings(self._profile):
+            reading = readings[label]
+            if role.multiple and binding:
+                numbers[key] = numbers.get(key, 0) + 1
+            name = self._role_name(key, numbers.get(key, ""))
+            if battery_index is not None:
+                name = self._text("battery_role").format(number=battery_index, role=name)
             entity = reading["entity_id"]
             value = reading["reading"]
             unit = reading["unit"]
@@ -463,13 +486,13 @@ class _Wizard:
                 escape(str(part)).replace("`", "&#96;").replace("\n", " ")
                 for part in (entity, value, unit, reading["status"]) if part is not None
             )
-            rows.append(f"- **{label}** · {rendered}")
+            rows.append(f"- **{name}** · {rendered}")
         target = readings[HEAT_ROLES["thermostat"].label]
         if target.get("comfort_target") is not None:
             value = escape(str(target["comfort_target"]))
             unit = escape(str(target["comfort_target_unit"]))
-            rows.append(f"- **Thermostat comfort target** · {value} {unit}")
-        return self._form("review", {}, placeholders={"readings": "\n".join(rows), "mode": MODE})
+            rows.append(f"- **{self._text('comfort_target')}** · {value} {unit}")
+        return self._form("review", {}, placeholders={"readings": "\n".join(rows)})
 
 
 class Lahems2ConfigFlow(_Wizard, config_entries.ConfigFlow, domain=DOMAIN):
@@ -485,7 +508,7 @@ class Lahems2ConfigFlow(_Wizard, config_entries.ConfigFlow, domain=DOMAIN):
 
     async def async_step_user(self, user_input=None):
         self._async_abort_entries_match()
-        self._start({})
+        await self._start({})
         return await self.async_step_area(user_input)
 
     def _finish(self):
@@ -497,7 +520,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
     """Edit saved bindings and reload Data Status."""
 
     async def async_step_init(self, user_input=None):
-        self._start(dict(self.config_entry.data))
+        await self._start(dict(self.config_entry.data))
         self._section_mode = True
         self._profile.update(deepcopy(self._previous))
         self._sources = await Sources.load(self._inputs)
@@ -516,7 +539,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
             return self._finish()
         return self._form(
             "operating_mode",
-            {vol.Required(OPERATING_MODE): self._choice({SHADOW: MODE, LIVE: "Live Mode"})},
+            {vol.Required(OPERATING_MODE): self._translated_choice("operating_mode", [SHADOW, LIVE])},
             {OPERATING_MODE: LIVE if live_mode_enabled(self._previous) else SHADOW},
         )
 
@@ -559,13 +582,13 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
     async def async_step_energy_import(self, user_input=None):
         defaults = self._sources.defaults()
         sections = {
-            "grid": ("Grid & tariffs", GRID_ROLES),
-            "solar": ("Solar", SOLAR_ROLES),
+            "grid": GRID_ROLES,
+            "solar": SOLAR_ROLES,
         }
         previous = self._previous.get(BINDINGS, {})
         proposals = {}
         lines = []
-        for section, (title, roles) in sections.items():
+        for section, roles in sections.items():
             changed = {}
             current = self._saved_values(roles)
             for key, value in defaults.items():
@@ -576,11 +599,11 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
                 if old == value and not grid_sign_changed:
                     continue
                 changed[key] = value
-                old_label = ", ".join(old) if isinstance(old, list) else old or "Not configured"
+                old_label = ", ".join(old) if isinstance(old, list) else old or self._text("not_configured")
                 ids = value if isinstance(value, list) else [value]
                 readings = [self._describe_reading(key, roles[key], entity_id) for entity_id in ids]
-                sign = " · positive means grid import" if key == "grid_meter" else ""
-                lines.append(f"- **{roles[key].label}** · {escape(old_label)} → {escape(', '.join(readings))}{sign}")
+                sign = f" · {self._text('grid_sign')}" if key == "grid_meter" else ""
+                lines.append(f"- **{self._role_name(key)}** · {escape(old_label)} → {escape(', '.join(readings))}{sign}")
             if changed:
                 proposals[section] = changed
         errors = {}
@@ -591,7 +614,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
             elif selected:
                 for section in selected:
                     changes = proposals[section]
-                    roles = sections[section][1]
+                    roles = sections[section]
                     bindings, invalid = self._validate_bindings(
                         {key: roles[key] for key in changes}, changes, previous
                     )
@@ -608,12 +631,12 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
                 return await self.async_step_init()
         fields = {}
         if proposals:
-            fields[vol.Optional("sections")] = self._choice(
-                {section: sections[section][0] for section in proposals}, multiple=True
+            fields[vol.Optional("sections")] = self._translated_choice(
+                "energy_section", proposals, multiple=True
             )
         return self._form(
             "energy_import", fields, user_input, errors,
-            {"changes": self._suggestion_block(lines) or "No new compatible grid, tariff or solar sources."},
+            {"changes": self._suggestion_block(lines) or self._text("no_changes")},
         )
 
     async def async_step_heating_source(self, user_input=None):
@@ -801,10 +824,7 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
         return roles
 
     async def async_step_meter_power_modes(self, user_input=None):
-        choice = self._choice({
-            "none": "No power sensor", "net": "Net power (one sensor)",
-            "split": "Consumed and produced power (two sensors)",
-        })
+        choice = self._translated_choice("meter_power_mode", PHASE_POWER_MODES)
         if self._meter_modes is None:
             available = {} if self._meter_device_changed else self._saved_values(self._meter_roles())
             available.update(self._suggestions)
@@ -857,13 +877,13 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
             phase, _, group = phase_key.partition("_")
             readings.append({
                 **row,
-                "phase": PHASE_LABELS.get(phase, "All"),
+                "phase": PHASE_LABELS.get(phase, self._text("all")),
                 "group": group if phase in PHASE_LABELS else "total",
                 "age_seconds": max(0, int((now - stamp).total_seconds())) if stamp else None,
                 "received": bool(row["usable"] and stamp and stamp >= self._meter_check_started),
             })
         return {
-            "meter": "Backup P1 meter" if step == "backup_meter" else "Primary P1 meter",
+            "meter": self._text("backup") if step == "backup_meter" else self._text("primary"),
             "readings": readings,
             "ready": all(row["received"] for row in readings),
         }
@@ -900,19 +920,19 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
             return f"`{escape(self._inputs.entity_id(binding))}`" if binding else missing
 
         forecast_defaults = {
-            kind: source(tariff_binding(bindings, kind, use_override=False), "No tariff sensor selected in Grid & tariffs")
+            kind: source(tariff_binding(bindings, kind, use_override=False), self._text("no_tariff"))
             for kind in ("import", "export")
         }
         power_meters = [
             bindings.get("grid_meter"), *bindings.get("pv_power", ()), bindings.get("ev_power"),
             *(battery[BINDINGS].get("battery_power") for battery in self._previous.get(BATTERIES, ())),
         ]
-        forecast_defaults["household"] = ", ".join(source(binding, "") for binding in power_meters if binding) or "No power meters selected"
+        forecast_defaults["household"] = ", ".join(source(binding, "") for binding in power_meters if binding) or self._text("no_power")
         forecast_defaults["heat_pump"] = source(
-            bindings.get("heat_pump_power"), "No space-heating power meter selected in Heating",
+            bindings.get("heat_pump_power"), self._text("no_heating"),
         )
         forecast_defaults["outdoor"] = source(
-            bindings.get("outdoor_temperature"), "No outdoor temperature sensor selected",
+            bindings.get("outdoor_temperature"), self._text("no_outdoor"),
         )
         fields = {
             vol.Required("planning_efficiency_percent", default=90): _number(1, 100),
@@ -965,11 +985,11 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
             vol.Optional("device"): selector.DeviceSelector(),
         }
         if storage:
-            fields[vol.Optional("energy_storage")] = self._choice({"none": "None"} | storage)
+            fields[vol.Optional("energy_storage")] = self._choice({"none": self._text("none")} | storage)
         errors = {}
         existing = self._previous.get(SETTINGS, {}).get("ev_energy_source")
         if user_input is not None:
-            errors = self._source_values({"none": "None"} | storage, "energy_storage", user_input)
+            errors = self._source_values({"none": self._text("none")} | storage, "energy_storage", user_input)
             if not errors:
                 picked = user_input.get("energy_storage")
                 self._ev_storage = existing if picked is None else storage.get(picked) and picked
@@ -986,11 +1006,11 @@ class Lahems2OptionsFlow(_Wizard, config_entries.OptionsFlow):
         return self._edit_section("ev", EV_ROLES, (*EV_SETTINGS, "ev_energy_source"), {
             vol.Optional("ev_positive_discharge", default=False): selector.BooleanSelector(),
             vol.Optional("ev_required_soc_percent"): _number(0, 100),
-            vol.Optional("ev_phase"): self._choice({"unset": "Not confirmed", **PHASES}),
+            vol.Optional("ev_phase"): self._translated_choice("phase", ["unset", *PHASES]),
         }, user_input, self._suggestions)
 
     async def async_step_batteries(self, user_input=None):
-        options = {"new": "Add a battery"}
+        options = {"new": self._text("add_battery")}
         options.update({str(index): name for index, name in enumerate(self._inputs.battery_names(self._saved_batteries))})
         errors = {}
         if user_input is not None:

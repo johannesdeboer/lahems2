@@ -10,9 +10,14 @@ from the `next` branch; Marketplace (HACS) offers them only when
 - Setup has a short path for a home with only a battery and a price sensor: turn off
   **Set up heating** on the first screen and finish in four screens. Such a home stays
   in Shadow Mode; Live Mode needs a grid meter.
+- Live Mode now needs a passed readiness check for every home battery: fresh
+  power and state of charge, a set power sign and limits, and an owned controller.
+  Changing a battery's mapping voids its check and blocks its commands until you
+  confirm Live Mode again. Existing Live profiles must confirm once after the update.
 
 - Document read-only battery profiles for EcoFlow Stream and Sessy devices.
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
+- The overview shows translated Data status labels such as "Check inputs" instead of internal names.
 
 - Battery setup suggests measurements from matching device profiles for review and correction.
 

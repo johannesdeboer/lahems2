@@ -147,6 +147,13 @@ in `hass.data`. The lease is also saved in a
 `Store` (`lahems2.<entry_id>.fleet_lease`) and restored by both commands, so it
 survives a restart. The options step `operating_mode` goes through
 `live_mode_confirm` before Live Mode is saved; unconfirmed, it aborts in Shadow Mode.
+`commissioning.py`: read-only `assess(hass, profile, battery, now)` (fresh power and
+SoC within `const.BATTERY_MAX_AGE`, sign, limits, controller ownership, not the EV)
+and `record(...)`. `live_mode_confirm` saves a record per battery under
+`battery["commissioning"]` only when every battery passes; `operating_mode` asks again
+while any record is missing. `battery_control.commissioned(battery)` compares the
+record's fingerprint (hash of all other battery settings), so any remap voids it;
+`battery_controls` and `fleet_offers` (not the rehearsal) block uncommissioned batteries.
 
 ## Config flow
 

@@ -25,7 +25,7 @@ from custom_components.lahems2.const import (
     BACKUP, BATTERIES, BINDINGS, DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH,
     LIVE, MODE, OPERATING_MODE, PRIMARY, RELAY, SETTINGS, SHADOW, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
-from custom_components.lahems2.battery_control import CONTROL, battery_controls
+from custom_components.lahems2.battery_control import COMMISSIONING, CONTROL, battery_controls, fingerprint
 from custom_components.lahems2.fleet_dispatch import FLEET, fleet_offers
 from custom_components.lahems2.fleet_test import PANEL_PATH as FLEET_TEST_PATH
 from custom_components.lahems2.inputs import Inputs
@@ -161,7 +161,7 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": inputs.bind(GRID)}, BATTERIES: [{BINDINGS: {
         "battery_power": inputs.bind("sensor.battery_power"),
         "battery_soc": inputs.bind("sensor.battery_state_of_charge"),
-    }}]})
+    }, "power_sign": "positive_charge", "charge_limit": 800, "discharge_limit": 800}]})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -231,6 +231,8 @@ async def test_manual_nom_blocks_another_controller_and_shared_select(hass):
                    "modes": {"pause": "idle", "nom": "meter"}}}
         for suffix in ("a", "b")
     ]
+    for battery in batteries:
+        battery[COMMISSIONING] = {"fingerprint": fingerprint(battery)}
     first, second = battery_controls(hass, batteries)
     assert first["modes"]["nom"]["reason"]
     assert first["modes"]["pause"]["reason"] is None

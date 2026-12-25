@@ -141,10 +141,12 @@ per release are in [CHANGELOG.md](CHANGELOG.md).
 ### What you need
 
 - Home Assistant **2026.11.1** or newer, with Marketplace (HACS).
-- At least one indoor temperature sensor, a thermostat and a grid power or
-  energy sensor. Everything else is optional: import and export price
-  sensors, solar production and forecast, home batteries (power, state of
-  charge and capacity), EV power and schedule, a pellet stove switch.
+- For heating advice: an indoor temperature sensor, a thermostat and a grid
+  power or energy sensor. A home without heating inputs can set up with just
+  one home battery (power, state of charge and capacity) and an import price
+  sensor; it stays in Shadow Mode, because Live Mode needs a grid meter.
+  Everything else is optional: export price, solar production and forecast,
+  more batteries, EV power and schedule, a pellet stove switch.
 - Recorder history for the sensors you want forecasts for. Demand forecasts
   need at least two comparable days from the past week.
 
@@ -204,7 +206,7 @@ instance and copy `custom_components/lahems2` into it, or download the
 | Roles and settings | `const.py` |
 | Setup and options wizard | `config_flow.py`, `translations/en.json` |
 | Reading inputs and suggesting entities | `inputs.py`, `sources.py`, `model.py`, `energy.py`, `grid_meter.py` |
-| Snapshot coordinator and sensors | `sensor.py` |
+| Snapshot coordinator and sensors | `coordinator.py`, `sensor.py` |
 | Planning (pure functions, tested without HA) | `planning.py`, `shadow_plan.py`, `thermal.py`, `pellet.py`, `battery_coordination.py`, `forecast_sources.py` |
 | History and forecast review | `recorder_series.py`, `demand_history.py`, `thermal_history.py`, `battery_recorder.py`, `battery_review.py` |
 | Commands, Live Mode only | `battery_control.py`, `fleet_dispatch.py` |

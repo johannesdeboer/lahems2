@@ -17,9 +17,27 @@ top-level folder.
   (`pytest-cov` is in `requirements-test.txt`). Use the directory: a dotted module such
   as `--cov=custom_components.lahems2` imports the integration before the HA test
   plugin starts and crashes in `dbus_fast`.
-- Test run: `python scripts/test_run.py` starts a real, throwaway Home Assistant with made-up
-  sensors, completes setup, opens the overview and batteries panels and saves screenshots and
-  `report.md`. Exit code 1 means a check failed. Its docstring says how to install the browser.
+- Browser run from a clean checkout (Python 3.14 and a C++ compiler for the Assist packages):
+
+  ```bash
+  uv venv -p 3.14 .venv
+  . .venv/bin/activate
+  uv pip install -r requirements-browser.txt
+  python -m playwright install chromium
+  python scripts/test_run.py
+  ```
+
+  The browser requirements include the test requirements and optional frontend dependencies
+  because the throwaway Home Assistant starts with `--skip-pip`. Use `--with-deps chromium`
+  for Playwright's install step on Linux hosts missing browser libraries, or set `CHROME` to an
+  installed browser executable and skip the Chromium download. The run completes setup with
+  made-up sensors, opens overview and batteries at desktop and phone sizes and checks that
+  the overview updates from import to export. The printed folder (override with `--out FOLDER`)
+  contains `report.md`, screenshots and `home-assistant.log`. Failed checks, including websocket
+  errors, return exit code 1. Look for `*-failure.png` on a panel or grid refresh timeout.
+  It then removes the entry, repeats setup on the short path (battery and price only) and
+  opens the panels again; those checks and screenshots carry a `short` suffix.
+
 - Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
 - Lint and format checks: `pre-commit run --all-files` (`.pre-commit-config.yaml`: ruff
   lint, codespell, prettier check on `.github/` and `docs/`, YAML and whitespace hooks).
@@ -54,13 +72,23 @@ The profile lives only in `entry.data` (entry version 2); `entry.options` stays 
 `async_migrate_entry` moves a version 1 profile from `options` into `data`.
 `inputs.input_bindings(profile)` yields every (key, label, role, binding, battery index).
 
+For discovery, `await sources.async_load_battery_profiles()` reads bundled YAML
+in the executor. Look up `(platform, manufacturer, model)` exactly. Each role
+gives a unit and a literal unique ID suffix to check on sensors of one device.
+Missing or empty matches leave manual setup available. Profiles provide no
+control permissions and do not change the stored profile.
+
 ## Inputs and readings
 
 `inputs.py` class `Inputs(hass)`: reads states, units, freshness and areas for
 every binding; `snapshot(profile)` returns the dict the coordinator works on;
 ranks candidate entities for the config flow (`Candidate`, `matches_role`).
 `sources.py` class `Sources`: reads HA Energy preferences and suggests grid,
-price and solar inputs; `meter_channel()` parses phase/import/export names
+price and solar inputs. Battery discovery uses the bundled profiles
+loaded by `Sources.load` and checks registry platform, manufacturer, model,
+unique ID suffix and measurement unit. Only unique compatible sensors are proposed. Energy
+measurements take precedence and missing profiles allow generic device selection.
+`meter_channel()` parses phase/import/export names
 (Dutch and English words). `model.py`: `numeric_value`, `active_temperature`.
 `energy.py`: units to watts, quarter-hour helpers, `energy_snapshot`,
 `battery_schedule`, phase diagnostics. `grid_meter.py`: `GridMeterFailover`
@@ -110,7 +138,9 @@ All of these are pure functions or small classes and are tested without HA.
 Safety-critical. Change only when the task's executor is `claude` and it says so.
 `battery_control.py`: `battery_controls(hass, batteries)` finds each battery's
 mode select; `websocket_battery_mode` (admin) sets a mode only in Live Mode, under
-the shared command lock, and refuses during a fleet lease.
+the shared command lock, refuses during a fleet lease, and refuses when the
+battery's power or SoC reading is missing or older than `const.BATTERY_MAX_AGE`
+(2 minutes, shared with `battery_coordination._live_block`).
 `fleet_dispatch.py`: `fleet_offers(...)` and `websocket_fleet_dispatch` (admin)
 hand one reviewed quarter, with an expiring lease and SHA-256 request id, to the
 user's controller script. `fleet_test.py`: read-only `fleet_test_report` for the
@@ -121,6 +151,13 @@ in `hass.data`. The lease is also saved in a
 `Store` (`lahems2.<entry_id>.fleet_lease`) and restored by both commands, so it
 survives a restart. The options step `operating_mode` goes through
 `live_mode_confirm` before Live Mode is saved; unconfirmed, it aborts in Shadow Mode.
+`commissioning.py`: read-only `assess(hass, profile, battery, now)` (fresh power and
+SoC within `const.BATTERY_MAX_AGE`, sign, limits, controller ownership, not the EV)
+and `record(...)`. `live_mode_confirm` saves a record per battery under
+`battery["commissioning"]` only when every battery passes; `operating_mode` asks again
+while any record is missing. `battery_control.commissioned(battery)` compares the
+record's fingerprint (hash of all other battery settings), so any remap voids it;
+`battery_controls` and `fleet_offers` (not the rehearsal) block uncommissioned batteries.
 
 ## Config flow
 
@@ -132,7 +169,15 @@ The options flow's `_finish` writes the profile to `entry.data` and schedules a
 reload. Step ids and field labels are in `translations/en.json` under `config` and
 `options`. Fixed choices use `selector` translations with stable stored values.
 Mixed choices and previews use `common.flow_*` strings and mirror names.
-Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
+Setup: area → (area_temperatures) → temperatures → heat → energy →
+(battery) → review. Turning off `heating` on the area step sets `_short`: it
+jumps to energy, then battery, then review (four screens). `_roles()` makes
+`SHORT_SETUP_OPTIONAL` (indoor temperature, thermostat, grid meter) optional on
+that path and, in Configure, for entries saved without them; their `Role` stays
+`required=True`, so Data Status reports them as Missing source. `operating_mode`
+refuses Live Mode (`live_mode_needs_grid_meter`) without a grid meter. Selectors come from `_entity_picker(role)`, `_role_fields`, `_number`.
+Initial battery setup previews a single recognised device. Configure lets users
+choose a device or Energy source. Only submitted values become bindings.
 Tests: `tests/test_milestone.py` drives the flows with a real HA test instance;
 `tests/test_config_flow.py` covers the error branches (99%) and reuses its helpers.
 
@@ -162,7 +207,9 @@ Configure when there are no configured batteries. The legacy EcoFlow
 card section opens the standard outlook.
 Each `customElements.define` is guarded by `customElements.get`; `lovelace.js`
 imports the panels with its own `?v=` query so a versioned resource URL reuses the
-sidebar modules. Colours partly literal hex. Text is English.
+sidebar modules. Colours partly literal hex. Text is English. The overview
+uses Home Assistant’s state formatter for Data status, with readable English
+fallbacks when the sensor translation is missing.
 
 ## Tests
 

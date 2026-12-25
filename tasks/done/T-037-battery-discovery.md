@@ -4,7 +4,7 @@ title: "Suggest battery bindings from registered devices"
 executor: codex
 size: M
 phase: 2
-status: backlog
+status: done
 shape: ship
 depends_on: [T-036, T-038]
 files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/const.py, custom_components/lahems2/translations/en.json, tests/test_config_flow.py, docs/CONTEXT.md, CHANGELOG.md, custom_components/lahems2/sources.py, tests/test_sources.py]
@@ -31,3 +31,4 @@ See reports/T-034.md and the Inputs and readings, Config flow section(s) of docs
 ## Log
 
 - 2026-12-24: Drafted in T-034.
+- 2026-12-24: Added editable profile suggestions and storage isolation using the T-036 cache contract. Both full runs passed (161 tests). Brand YAML was unavailable, so registry tests use synthetic profiles.

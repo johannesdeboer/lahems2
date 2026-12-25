@@ -256,9 +256,10 @@
     "step": {
       "area": {
         "title": "Heating zone",
-        "description": "Choose an area to see nearby temperature sensors first, or leave it blank to start with all areas.",
+        "description": "Choose an area to see nearby temperature sensors first, or leave it blank to start with all areas. Turn off heating for a home with only a battery and a price sensor: setup then skips the temperature and heating screens.",
         "data": {
-          "area": "Preferred area"
+          "area": "Preferred area",
+          "heating": "Set up heating"
         }
       },
       "area_temperatures": {
@@ -306,7 +307,7 @@
       },
       "energy": {
         "title": "Grid, prices, solar and EV",
-        "description": "Confirm one primary grid meter. You can leave prices blank and add them later.\n\n{suggestions}",
+        "description": "Confirm one primary grid meter. Without a grid meter LAHEMS2 stays in Shadow Mode. You can leave prices blank and add them later.\n\n{suggestions}",
         "data": {
           "grid_meter": "Primary grid meter",
           "import_price": "Import price",
@@ -332,7 +333,7 @@
       },
       "battery": {
         "title": "Battery",
-        "description": "Enter the measurements and limits for battery {number}. Select Add another battery to include an additional battery.",
+        "description": "Review or change the suggested measurements for battery {number} and enter its limits. Select Add another battery to include an additional battery.\n\n{suggestions}",
         "data": {
           "battery_power": "Measured battery power",
           "battery_soc": "Battery state of charge",
@@ -422,7 +423,7 @@
       },
       "battery": {
         "title": "Battery",
-        "description": "Review the measurements and planning limits for battery {number}.\n\n{suggestions}",
+        "description": "Confirm or change the measurements and planning limits for battery {number}.\n\n{suggestions}",
         "data": {
           "battery_power": "Measured battery power",
           "battery_soc": "Battery state of charge",
@@ -723,20 +724,21 @@
       },
       "operating_mode": {
         "title": "Operating mode",
-        "description": "Shadow Mode monitors and plans. Live Mode allows mapped battery commands and reviewed fleet dispatch. An accepted fleet request remains under its controller until expiry. Saving this setting never sends a device command.",
+        "description": "Shadow Mode monitors and plans. Live Mode allows mapped battery commands and reviewed fleet dispatch. An accepted fleet request remains under its controller until expiry. Saving this setting never sends a device command. Live Mode needs a primary grid meter.",
         "data": {
           "operating_mode": "Mode"
         }
       },
       "live_mode_confirm": {
         "title": "Confirm Live Mode",
-        "description": "In Live Mode, LAHEMS2 may:\n- send the battery modes you request (Pause, NoM, Max charge, Max discharge, Maximise profit) to the mapped battery controllers;\n- hand a reviewed fleet quarter to your fleet dispatch script, which then controls the batteries until the quarter expires.\n\nOnly admins can send these commands. Saving this setting sends no command. Leave the box unchecked to stay in Shadow Mode.",
+        "description": "In Live Mode, LAHEMS2 may:\n- send the battery modes you request (Pause, NoM, Max charge, Max discharge, Maximise profit) to the mapped battery controllers;\n- hand a reviewed fleet quarter to your fleet dispatch script, which then controls the batteries until the quarter expires.\n\nOnly admins can send these commands. Saving this setting sends no command. Leave the box unchecked to stay in Shadow Mode.\n\nReadiness check for each home battery (fresh power and state of charge, power sign, limits, controller ownership):\n{readiness}\n\nLAHEMS2 records the check per battery. Changing a battery's sensors, sign, limits or controller voids it until you confirm Live Mode again. The EV charger stays under V2G Liberty and is never checked here.",
         "data": {
           "confirm": "I understand and want to enable Live Mode"
         }
       }
     },
     "error": {
+      "battery_not_ready": "A home battery failed the readiness check. Fix the listed items and confirm again; LAHEMS2 stays in Shadow Mode.",
       "invalid_area": "This area no longer exists. Select another area or leave the area blank.",
       "required_entity": "Select an entity for this role.",
       "invalid_entity": "Select an enabled entity of the expected type.",
@@ -756,7 +758,8 @@
       "duplicate_phase_meter": "Use a different entity for each phase measurement.",
       "shared_meter_source": "Choose separate entities for the primary and backup meter.",
       "storage_used_for_ev": "This source is already used by the EV. Choose another source.",
-      "storage_used_for_battery": "This EV source is configured as a home battery. Remove that battery from Home batteries before saving the EV."
+      "storage_used_for_battery": "This EV source is configured as a home battery. Remove that battery from Home batteries before saving the EV.",
+      "live_mode_needs_grid_meter": "Live Mode needs a fresh primary grid meter. Add one under Grid and tariffs first; until then LAHEMS2 stays in Shadow Mode."
     },
     "abort": {
       "no_control_batteries": "Add a battery under Home batteries first.",

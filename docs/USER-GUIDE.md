@@ -13,6 +13,40 @@ Changing modes does not send a device command. On return to Shadow Mode, new
 commands are blocked. A quarter already accepted by an external controller
 remains under that controller until its expiry.
 
+### Battery readiness check (commissioning)
+
+Before Live Mode is saved, LAHEMS2 checks every home battery and lists the
+result on the confirmation form. The check only reads Home Assistant states
+and the entity registry; it sends no command and is safe in Shadow Mode. A
+battery passes when:
+
+- measured power and state of charge are numbers reported in the last
+  2 minutes (state of charge between 0 and 100 %);
+- the power sign is set and the charge and discharge limits are above 0 W;
+- its controller is owned: either Fleet dispatch is configured, or the mapped
+  mode entity is used by this battery only and is a select on the battery's
+  own device or has the automation that applies it;
+- its measured power is not the EV power. The EV charger stays under
+  V2G Liberty and is never commissioned for LAHEMS2 control.
+
+If a battery fails, LAHEMS2 stays in Shadow Mode. Fix the listed items and
+confirm again. When all batteries pass, LAHEMS2 records the check for each
+battery with its readings. The record survives restarts. Changing a battery's
+sensors, sign, limits, phase or controller voids its record: manual modes and
+fleet quarters are then blocked with **Run the Live Mode readiness check for
+this battery** until you select Live Mode and confirm again.
+
+**After updating from an earlier version:** a Live Mode profile saved before
+this check keeps Live Mode, but commands stay blocked until you open
+**Operating mode**, select Live Mode and confirm once.
+
+**Hardware validation.** The check proves the mapping and fresh telemetry,
+not the device's behaviour. After the first pass on each battery model, send
+**Pause** and one **Max charge** request while watching the device app:
+confirm the measured power moves in the direction its sign promises, stays
+within the limits, and that no vendor app, cloud schedule or other automation
+overrides the mode.
+
 ## Install on a test instance
 
 The verification target is Home Assistant Core **2026.11.1**. To try this
@@ -47,6 +81,15 @@ Start the same setup wizard from **Add integration**.
    an external EV power source and schedule. For each battery, specify its
    power sign convention.
 4. Review the selected entities, readings and availability, then save.
+
+**Short setup for a battery-only home.** Turn off **Set up heating** on the first
+screen. LAHEMS2 then skips the temperature and heating screens, and the grid
+meter becomes optional: choose an import price, add one battery, review and
+save (four screens). Heating advice and the room forecast show as unavailable,
+Data Status lists the indoor temperature, thermostat and grid meter as
+**Missing source**, and the battery plans hold. Without a grid meter LAHEMS2
+stays in Shadow Mode: **Operating mode** refuses Live Mode until you add one
+under **Grid and tariffs**. You can add heating inputs later under Configure.
 
 ### Edit one section or reuse Home Assistant Energy
 
@@ -136,6 +179,23 @@ fleet forecast shows the known subtotal and its coverage. The mode band
 uses **NoM** when the Zero grid preview projects exchange within 50 W of
 zero. The Lovelace card can override this with `nom_tolerance_w`.
 
+### Battery profile evidence
+
+The bundled profiles describe measured power (W) and state of charge (%).
+They do not bind entities automatically or grant control. Select both readings
+from the same device and check the power sign during a known charge.
+
+- EcoFlow Cloud (`ecoflow_cloud`) lists [Stream AC, Stream PRO, Stream Ultra and Stream Ultra X](https://github.com/tolwi/hassio-ecoflow-cloud/blob/dbfe3bf18097417fced568e2e2cdcdc8f5d90eeb/custom_components/ecoflow_cloud/devices/registry.py).
+  Its [public API sensors](https://github.com/tolwi/hassio-ecoflow-cloud/blob/dbfe3bf18097417fced568e2e2cdcdc8f5d90eeb/custom_components/ecoflow_cloud/devices/public/stream_ac.py)
+  use `powGetBpCms` and `soc`. The secondary `cmsBattSoc` can report zero on Ultra models.
+- Sessy (`sessy`) registers a [Sessy Battery device](https://github.com/PimDoos/ha-sessy/blob/e33c750ad33b62a3a83e4144e449ac3006ac3952/custom_components/sessy/device.py)
+  with [Power and State of Charge sensors](https://github.com/PimDoos/ha-sessy/blob/e33c750ad33b62a3a83e4144e449ac3006ac3952/custom_components/sessy/sensor.py).
+  Use measured Power, never the setpoint.
+
+These mappings come from integration source code. Hardware verification is
+still open. Victron, Huawei, SolarEdge, Zendure and HomeWizard are unverified.
+For these brands and unknown models, use the same manual setup.
+
 ### Read a battery controller's own forecast
 
 Under **Configure LAHEMS2 → Home batteries**, open an individual battery and
@@ -203,6 +263,13 @@ controller's ownership.
 
 Manual mode requests are available in Live Mode. Shadow Mode continues
 to show planning previews and accepts configuration of controller mappings.
+
+A manual mode request also needs current battery telemetry. If the battery's
+measured power or state of charge is missing, unavailable, or older than two
+minutes, the mode buttons are disabled and the card says which reading is not
+fresh. LAHEMS2 then sends nothing: the battery keeps the mode its controller
+already has, and any change must be made on the controller itself until both
+readings update again.
 
 ### Coordinated battery dispatch
 

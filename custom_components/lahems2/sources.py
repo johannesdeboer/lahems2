@@ -10,6 +10,7 @@ from homeassistant.helpers import entity_registry as er
 from .const import BATTERY_ROLES, PHASE_LABELS, ROLES
 from .inputs import Inputs, matches_role
 from .model import numeric_value
+from .profiles import load_profiles
 
 V2G_INPUTS = {
     "ev_power": "sensor.charger_real_charging_power",
@@ -51,6 +52,7 @@ class Sources:
 
     def __init__(self, inputs: Inputs, prefs: dict):
         self.inputs = inputs
+        self._profiles = {}
         self.energy = prefs.get("energy_sources", [])
         self.consumers = {
             row["stat_consumption"]: row for row in prefs.get("device_consumption", [])
@@ -61,7 +63,9 @@ class Sources:
     async def load(cls, inputs: Inputs):
         """Read the preferences through Home Assistant's Energy manager."""
         manager = await async_get_manager(inputs.hass)
-        return cls(inputs, manager.data or {})
+        sources = cls(inputs, manager.data or {})
+        sources._profiles = await sources.async_load_battery_profiles()
+        return sources
 
     def _compatible(self, entity_id, key):
         if not entity_id:
@@ -118,17 +122,60 @@ class Sources:
             if self._compatible(row.get(field), key)
         }
 
+    def _battery_profiles(self, device):
+        """Keep platform-specific hints scoped to the registered device."""
+        if device.disabled_by or not device.manufacturer or not device.model:
+            return {}
+        return {
+            platform: roles
+            for (platform, manufacturer, model), roles in self._profiles.items()
+            if (manufacturer, model) == (device.manufacturer, device.model)
+        }
+
+    def _matches_profile(self, entry, profiles, key):
+        hint = profiles.get(entry.platform, {}).get(key)
+        if not hint or not entry.unique_id.endswith(hint["unique_id_suffix"]):
+            return False
+        state = self.inputs.hass.states.get(entry.entity_id)
+        return bool(state and state.attributes.get(ATTR_UNIT_OF_MEASUREMENT) == hint["unit"])
+
+    def single_battery_defaults(self, ev_power):
+        """Offer a single recognised device during initial setup."""
+        devices = [
+            device.id for device in self.inputs.devices.devices
+            if (profiles := self._battery_profiles(device)) and any(
+                entry.platform in profiles and profiles[entry.platform]
+                for entry in er.async_entries_for_device(self.inputs.entities, device.id)
+            )
+        ]
+        if len(devices) != 1:
+            return {}
+        defaults = self.battery_defaults(None, devices[0])
+        if devices[0] == self.device_for_source(ev_power) or self.same_storage(
+            defaults.get("battery_power"), ev_power
+        ):
+            return {}
+        return defaults
+
     def device_defaults(self, device_id, roles):
         """Fill only unique, type-compatible siblings on the chosen device."""
         if not device_id:
             return {}
+        device = self.inputs.devices.async_get(device_id)
+        if not device or device.disabled_by:
+            return {}
         entities = er.async_entries_for_device(self.inputs.entities, device_id)
+        profiles = self._battery_profiles(device)
         defaults = {}
         for key in roles:
             matches = [
                 entry.entity_id for entry in entities
                 if self._compatible(entry.entity_id, key)
-                and self._matches_device_role(entry.entity_id, key)
+                and (
+                    self._matches_profile(entry, profiles, key)
+                    if profiles and key in {"battery_power", "battery_soc"}
+                    else self._matches_device_role(entry.entity_id, key)
+                )
             ]
             if len(matches) == 1:
                 defaults[key] = matches[0]
@@ -195,13 +242,31 @@ class Sources:
         return f"{label} ({identity})" if label else identity
 
     def battery_defaults(self, identity, device_id):
-        row = self.storage().get(identity, {})
+        storage = self.storage()
+        row = storage.get(identity, {})
         defaults = {}
         for key, field in (("battery_power", "stat_rate"), ("battery_soc", "stat_soc")):
             if self._compatible(row.get(field), key):
                 defaults[key] = row[field]
-        device_id = device_id or self.device_for_source(row.get("stat_rate")) or self.device_for_source(identity)
-        defaults = self.device_defaults(device_id, BATTERY_ROLES) | defaults
+        if row:
+            source_device = (
+                self.device_for_source(row.get("stat_rate")) or self.device_for_source(identity)
+                or self.device_for_source(row.get("stat_soc"))
+            )
+            device_id = source_device if device_id in (None, source_device) else None
+        siblings = self.device_defaults(device_id, BATTERY_ROLES)
+        if not row:
+            identity = self.storage_identity(siblings.get("battery_power"))
+        for key, entity_id in siblings.items():
+            if identity and any(
+                ref != identity and entity_id in (
+                    ref, other.get("stat_rate"), other.get("stat_soc"),
+                    *(other.get("power_config") or {}).values(),
+                )
+                for ref, other in storage.items()
+            ):
+                continue
+            defaults.setdefault(key, entity_id)
         if defaults.get("battery_power") and row.get("stat_rate") == defaults["battery_power"]:
             # HA Energy uses positive discharge for its normalized battery power.
             defaults["power_sign"] = "positive_discharge"
@@ -248,3 +313,7 @@ class Sources:
             return False
         identity = self.storage_identity(first)
         return first == second or bool(identity and identity in {ev_source, self.storage_identity(second)})
+
+    async def async_load_battery_profiles(self):
+        """Load battery profiles for discovery."""
+        return await self.inputs.hass.async_add_executor_job(load_profiles)

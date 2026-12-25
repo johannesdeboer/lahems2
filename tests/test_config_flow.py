@@ -75,6 +75,16 @@ def add_entry(hass, bindings=None, settings=None, batteries=()):
 
 async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, household):
     indoor = household[1]["living_room_air"]
+    entry = MockConfigEntry(domain="test")
+    entry.add_to_hass(hass)
+    device = dr.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("test", "pack")},
+        manufacturer="EcoFlow", model="Stream AC",
+    )
+    proposed = er.async_get(hass).async_get_or_create(
+        "sensor", "ecoflow_cloud", "pack-powGetBpCms", device_id=device.id,
+    ).entity_id
+    hass.states.async_set(proposed, "0", {"device_class": "power", "unit_of_measurement": "W"})
     second_power = "sensor.second_battery_power"
     schedule = "sensor.battery_schedule"
     hass.states.async_set(second_power, "0", {"device_class": "power", "unit_of_measurement": "W"})
@@ -103,6 +113,8 @@ async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, househo
         "grid_meter": GRID, "ev_power": "sensor.ev_power", "import_limit_w": 5000, "add_battery": True,
     })
 
+    assert suggested(result)["battery_power"] == proposed
+    assert proposed in result["description_placeholders"]["suggestions"]
     result = await submit(setup, result, "battery", {})
     assert result["errors"] == {
         "battery_power": "required_entity", "battery_soc": "required_entity", "capacity": "invalid_number",
@@ -116,6 +128,7 @@ async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, househo
         "schedule_minutes": "15", "schedule_sign": "positive_discharge", "add_another": True,
     })
     assert result["description_placeholders"]["number"] == "2"
+    assert not suggested(result).get("battery_power")
     result = await submit(setup, result, "battery", {
         **BATTERY, "battery_power": "sensor.battery_power", "battery_schedule": schedule,
     })
@@ -126,6 +139,8 @@ async def test_setup_rejects_invalid_values_and_adds_two_batteries(hass, househo
     result = await submit(setup, result, "review", {})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     first, second = result["data"][BATTERIES]
+    assert first[BINDINGS]["battery_power"]["entity_id"] == "sensor.battery_power"
+    assert CONTROL not in first
     assert (first["schedule_minutes"], first["schedule_sign"]) == ("15", "positive_discharge")
     assert "schedule_minutes" not in second
     assert result["data"][SETTINGS]["import_limit_w"] == 5000
@@ -388,3 +403,69 @@ async def test_battery_controller_validates_entities_and_modes(hass, household):
     assert result["type"] == FlowResultType.CREATE_ENTRY
     control = entry.data[BATTERIES][0][CONTROL]
     assert control["enabled"] is False and control["modes"] == {"pause": "idle", "nom": "meter"}
+
+
+
+async def test_short_setup_with_battery_and_price_stays_in_shadow(hass, household):
+    """A home with one battery and an import price finishes setup in four screens."""
+    setup = hass.config_entries.flow
+    screens = []
+    with patch.object(type(hass.services), "async_call", autospec=True) as call_service:
+        result = await setup.async_init(DOMAIN, context={"source": config_entries.SOURCE_USER})
+        for step_id, values in (
+            ("area", {"heating": False}),
+            ("energy", {"import_price": "sensor.import_price"}),
+            ("battery", {**BATTERY, "battery_power": "sensor.battery_power"}),
+            ("review", {}),
+        ):
+            screens.append(result["step_id"])
+            if step_id == "energy":
+                assert "add_battery" not in {key.schema for key in result["data_schema"].schema}
+            result = await submit(setup, result, step_id, values)
+        assert result["type"] == FlowResultType.CREATE_ENTRY
+        assert screens == ["area", "energy", "battery", "review"]
+        await hass.async_block_till_done()
+        entry = hass.config_entries.async_entries(DOMAIN)[0]
+        assert set(entry.data[BINDINGS]) == {"import_price"}
+        assert len(entry.data[BATTERIES]) == 1
+
+        # Dependent plans say why they wait; nothing is filled in for the missing inputs.
+        payload = entry.runtime_data.snapshot_payload()
+        roles = payload["data_status"]["roles"]
+        for label in ("Primary indoor temperature", "Heat pump thermostat", "Primary grid meter"):
+            assert (roles[label]["status"], roles[label]["reading"]) == ("Missing source", None)
+        assert hass.states.get("sensor.actual").state == "indoor_temperature_unavailable"
+        assert hass.states.get("sensor.actual").attributes["indoor_temperature"] is None
+        assert hass.states.get("sensor.proposed").state == "Waiting for comfort inputs"
+        balance = payload["energy_balance"]
+        attributes = hass.states.get("sensor.energy_balance").attributes
+        assert attributes["live_mode"] is False and attributes["grid_w"] is None
+        assert balance["thermal_note"] is None
+        assert balance["shadow_plan"]["status"] != "Available"
+        assert {preview["status"] for preview in balance["battery_coordination"].values()} == {"Hold"}
+        assert not any(offer["request_id"] for offer in balance["fleet_offers"].values())
+
+        # Live Mode needs the grid meter; the choice is refused, not loosened.
+        options = hass.config_entries.options
+        result = await choose(options, entry, "operating_mode")
+        result = await submit(options, result, "operating_mode", {"operating_mode": "live"})
+        assert result["errors"] == {"operating_mode": "live_mode_needs_grid_meter"}
+        options.async_abort(result["flow_id"])
+
+        # Prices and heating stay editable without adding the inputs this home lacks.
+        result = await choose(options, entry, "grid")
+        result = await submit(options, result, "grid", {"import_price": "sensor.import_price", TARIFF_MAX_AGE: 30})
+        assert result["type"] == FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        assert entry.data[SETTINGS][TARIFF_MAX_AGE] == 30
+        assert "live" not in entry.data[SETTINGS].values()
+        call_service.assert_not_called()
+
+
+async def test_saved_full_entry_still_requires_its_grid_meter(hass, household):
+    entry = add_entry(hass, {PRIMARY: UNASSIGNED, "thermostat": THERMOSTAT, "grid_meter": GRID})
+    manager = hass.config_entries.options
+    result = await choose(manager, entry, "grid")
+    result = await step(manager, result, {"import_price": "sensor.import_price", TARIFF_MAX_AGE: 15})
+    assert result["errors"] == {"grid_meter": "required_entity"}
+    manager.async_abort(result["flow_id"])

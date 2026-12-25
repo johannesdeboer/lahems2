@@ -26,7 +26,7 @@ from custom_components.lahems2.const import (
     BACKUP, BATTERIES, BINDINGS, DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH,
     LIVE, MODE, OPERATING_MODE, PRIMARY, RELAY, SETTINGS, SHADOW, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
-from custom_components.lahems2.battery_control import CONTROL, battery_controls
+from custom_components.lahems2.battery_control import COMMISSIONING, CONTROL, battery_controls, fingerprint
 from custom_components.lahems2.fleet_dispatch import FLEET, fleet_offers
 from custom_components.lahems2.fleet_test import PANEL_PATH as FLEET_TEST_PATH
 from custom_components.lahems2.inputs import Inputs
@@ -128,7 +128,7 @@ async def test_import_dashboard_and_hide_legacy_sidebar_without_overwriting_layo
     assert (await client.receive_json())["success"]
     template = Path(__file__).parents[1] / "custom_components/lahems2/lahems2-dashboard.yaml"
     config = yaml.safe_load(template.read_text())
-    assert [view["path"] for view in config["views"]] == ["overview", "home-batteries", "energy-shadow", "ecoflow"]
+    assert [view["path"] for view in config["views"]] == ["overview", "home-batteries", "energy-shadow"]
     config["views"][1]["title"] = "My batteries"
     await client.send_json({
         "id": 2, "type": "lovelace/config/save", "url_path": LOVELACE_DASHBOARD_PATH, "config": config,
@@ -159,10 +159,10 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     }})
     hass.states.async_set(guard, "on")
     inputs = Inputs(hass)
-    entry = MockConfigEntry(domain=DOMAIN, data={BATTERIES: [{BINDINGS: {
+    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": inputs.bind(GRID)}, BATTERIES: [{BINDINGS: {
         "battery_power": inputs.bind("sensor.battery_power"),
         "battery_soc": inputs.bind("sensor.battery_state_of_charge"),
-    }}]})
+    }, "power_sign": "positive_charge", "charge_limit": 800, "discharge_limit": 800}]})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -226,12 +226,18 @@ async def test_manual_nom_blocks_another_controller_and_shared_select(hass):
         raise AssertionError("Inspecting capabilities must not call a service")
 
     hass.services.async_register("select", "select_option", select_option)
+    for suffix in ("a", "b"):
+        hass.states.async_set(f"sensor.battery_{suffix}_power", "0")
+        hass.states.async_set(f"sensor.battery_{suffix}_soc", "50")
     batteries = [
-        {BINDINGS: {"battery_power": {"entity_id": f"sensor.battery_{suffix}_power"}},
+        {BINDINGS: {"battery_power": {"entity_id": f"sensor.battery_{suffix}_power"},
+                    "battery_soc": {"entity_id": f"sensor.battery_{suffix}_soc"}},
          CONTROL: {"enabled": True, "entity": {"entity_id": f"select.battery_{suffix}"},
                    "modes": {"pause": "idle", "nom": "meter"}}}
         for suffix in ("a", "b")
     ]
+    for battery in batteries:
+        battery[COMMISSIONING] = {"fingerprint": fingerprint(battery)}
     first, second = battery_controls(hass, batteries)
     assert first["modes"]["nom"]["reason"]
     assert first["modes"]["pause"]["reason"] is None
@@ -253,7 +259,7 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
         return {"request_id": request["request_id"], "accepted": True}
 
     hass.services.async_register("script", "test_fleet", accept, supports_response=SupportsResponse.ONLY)
-    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": {"entity_id": GRID}}})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()

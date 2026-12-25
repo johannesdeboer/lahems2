@@ -4,7 +4,7 @@ title: "Make the browser run reproducible from a clean environment"
 executor: codex
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [scripts/test_run.py, docs/CONTEXT.md, requirements-test.txt]

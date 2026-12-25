@@ -2,6 +2,8 @@
 
 import asyncio
 from collections import Counter
+from hashlib import sha256
+import json
 
 import probatio as vol
 
@@ -16,6 +18,8 @@ from .const import BATTERIES, BINDINGS, DOMAIN, get_state, live_mode_enabled
 from .energy import timestamp
 
 CONTROL = "control"
+COMMISSIONING = "commissioning"
+NOT_COMMISSIONED = "Run the Live Mode readiness check for this battery"
 MODES = {
     "pause": "Pause", "nom": "NoM", "max_buy": "Max charge",
     "max_sell": "Max discharge", "trading": "Maximise profit",
@@ -34,6 +38,18 @@ def _bound_entity(hass, binding, domains):
         return None
     entity_id = entry.entity_id if entry else binding["entity_id"]
     return entity_id if entity_id.partition(".")[0] in domains else None
+
+
+def fingerprint(battery):
+    """Hash every saved battery setting, so any remapping or limit change voids the record."""
+    saved = {key: value for key, value in battery.items() if key != COMMISSIONING}
+    return sha256(json.dumps(saved, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def commissioned(battery):
+    """True only while the recorded readiness check matches the battery's current settings."""
+    record = battery.get(COMMISSIONING)
+    return isinstance(record, dict) and record.get("fingerprint") == fingerprint(battery)
 
 
 def _lease_store(hass, entry):
@@ -83,6 +99,8 @@ def battery_controls(hass, batteries):
         domain = entity_id.partition(".")[0] if entity_id else None
         if not config.get("enabled"):
             reason = "Manual control disabled" if config else "No manual controller configured"
+        elif not commissioned(battery):
+            reason = NOT_COMMISSIONED
         elif not options:
             reason = "Mode entity unavailable"
         elif (domain == "input_select" or config.get("guard")) and (guard is None or guard.state != "on"):

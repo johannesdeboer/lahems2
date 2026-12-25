@@ -23,7 +23,7 @@ Sending commands to batteries is a separate, opt-in **Live Mode**.
 | Stable release | [v0.4.0](https://github.com/johannesdeboer/lahems2/releases/tag/v0.4.0) from `main` |
 | Pre-release | `0.5.0-beta.N` from `next` (where all new work goes) |
 | Home Assistant | 2026.11.1 or newer |
-| Tests | 72 tests pass, about 87% line coverage; hassfest and HACS checks run in CI |
+| Tests | 159 tests pass, 95.52% integration line coverage; hassfest and HACS checks run in CI |
 | License | [MIT](LICENSE) |
 
 ## Contents
@@ -122,11 +122,11 @@ below can change. Every piece of work is a task file in [tasks/](tasks/).
 
 | Phase | Goal | Gate | Status |
 | --- | --- | --- | --- |
-| 0. Plumbing | Task files, agent rules, `next` branch, beta releases, CI | A task is picked up, a PR opens and CI runs | Done ([review](reports/T-005.md)). Pre-commit and pinned CI actions still need to be redone. |
-| 1. Works in any home | No personal entity IDs in the code; quality fixes from the v0.4.0 audit | No personal entity IDs; test coverage 95% or more | **In progress.** Done: battery panel reads batteries and prices from the configuration, compact sensor attributes, diagnostics, `icons.json`, translated status sensors. Open: coverage tasks, entity-role spec, Live Mode confirmation and a lease that survives restarts, coordinator refactor, panel cache busting. |
-| 2. Five-minute setup | Brand profiles as YAML data files (EcoFlow, Victron, Huawei, SolarEdge, Zendure, HomeWizard...), auto-discovery of devices, a shorter config flow, a battery commissioning test before Live Mode | Fresh install with one battery and a price sensor set up in under 5 minutes and under 6 steps | Planned |
-| 3. A visual HEMS | Design tokens, an animated live power-flow overview, a redrawn 24-hour forecast chart, keyboard accessibility, screenshot tests | Screens approved on desktop and phone | Planned |
-| 4. v1.0 | User docs and brand support table, Dutch translation, final security review, one week in Live Mode on real hardware, then submission to the HACS default store | A week of Live Mode without manual fixes | Planned |
+| 0. Plumbing | Task files, agent rules, `next` branch, beta releases, CI | A task is picked up, a PR opens and CI runs | Done ([review](reports/T-005.md)). Pre-commit and pinned actions are present. Latest local beta tag is 0.5.0-beta.1. |
+| 1. Works in any home | No personal entity IDs in the code; quality fixes from the v0.4.0 audit | No personal entity IDs; test coverage 95% or more | Gate passed ([review](reports/T-027.md)). Coverage remains above 95%. The role specification is missing. |
+| 2. Five-minute setup | Brand profiles as YAML data files (EcoFlow, Victron, Huawei, SolarEdge, Zendure, HomeWizard...), auto-discovery of devices, a shorter config flow, a battery commissioning test before Live Mode | Fresh install with one battery and a price sensor set up in under 5 minutes and under 6 steps | **Gate unmet** ([check](reports/T-034.md)). Six screens with mandatory heating and grid inputs. Device suggestions and Live confirmation exist, brand profiles and commissioning are pending. |
+| 3. A visual HEMS | Design tokens, an animated live power-flow overview, a redrawn 24-hour forecast chart, keyboard accessibility, screenshot tests | Screens approved on desktop and phone | In progress. Chart colours, focus styles and browser captures exist. Visual approval is pending. |
+| 4. v1.0 | User docs and brand support table, Dutch translation, final security review, one week in Live Mode on real hardware, then submission to the HACS default store | A week of Live Mode without manual fixes | Partial user guide. Dutch translation, final review, hardware week and default-store submission pending. |
 
 After v1.0: better price optimisation, more brand profiles contributed by
 users, and an energy history view.

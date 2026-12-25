@@ -4,7 +4,7 @@ title: "Phase 2 check: compare the project with its plan and test-run it"
 executor: claude
 size: M
 phase: 2
-status: backlog
+status: done
 shape: ship
 depends_on: []
 files: [tasks/, README.md]
@@ -74,3 +74,4 @@ Specific to LAHEMS2:
 ## Log
 
 - 2026-12-24: created, together with `scripts/test_run.py` (claude).
+- 2026-12-24: Codex reviewed the roadmap and screenshots, updated README and drafted 12 tasks. Task validation passed, 159 tests passed, browser checks 11 of 13 with check_inputs at both widths.

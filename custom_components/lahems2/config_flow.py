@@ -346,6 +346,11 @@ class _Wizard:
                 self._profile[BINDINGS].update(bindings)
                 self._profile[SETTINGS].update(settings | {TARIFF_MAX_AGE: max_age})
                 if user_input.get("add_battery") or self._saved_batteries:
+                    if not self._saved_batteries:
+                        ev = bindings.get("ev_power")
+                        self._suggestions = self._sources.single_battery_defaults(
+                            self._inputs.entity_id(ev) if ev else None
+                        )
                     return await self.async_step_battery()
                 return await self.async_step_review()
         if self._sources is None:
@@ -433,6 +438,7 @@ class _Wizard:
                     if existing and user_input.get("remove_battery"):
                         self._profile[BATTERIES].pop(self._battery_index)
                     return self._finish()
+                self._suggestions = {}
                 self._battery_index += 1
                 if self._battery_index < len(self._saved_batteries) or user_input.get("add_another"):
                     return await self.async_step_battery()

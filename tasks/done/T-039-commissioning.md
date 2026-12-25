@@ -4,7 +4,7 @@ title: "Gate battery control on commissioning"
 executor: claude
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: [T-035, T-047]
 files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/const.py, custom_components/lahems2/translations/en.json, tests/test_config_flow.py, docs/CONTEXT.md, CHANGELOG.md, custom_components/lahems2/battery_control.py, custom_components/lahems2/fleet_dispatch.py, custom_components/lahems2/fleet_test.py, custom_components/lahems2/__init__.py, tests/test_live_mode_safety.py, docs/USER-GUIDE.md]

@@ -8,7 +8,10 @@ from the `next` branch; Marketplace (HACS) offers them only when
 ## [Unreleased]
 
 - Manual battery mode changes are refused, with the reason on the battery card, when the battery's measured power or state of charge is missing or more than two minutes old.
+- Document read-only battery profiles for EcoFlow Stream and Sessy devices.
 - The overview and batteries panels show combined facts on separate labelled lines instead of joining them with " · ".
+
+- Battery setup suggests measurements from matching device profiles for review and correction.
 
 - Configure saves the household profile in one place. On the first start after the
   update, LAHEMS2 moves your saved settings there; Live Mode stays as it was.

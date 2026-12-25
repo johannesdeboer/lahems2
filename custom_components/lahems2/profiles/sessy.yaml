@@ -1,0 +1,10 @@
+manufacturer: Sessy
+platform: sessy
+models: [Sessy Battery]
+roles:
+  - role: battery_power
+    unit: W
+    unique_id_suffix: "-sensor-power"
+  - role: battery_soc
+    unit: "%"
+    unique_id_suffix: "-sensor-stateofcharge"

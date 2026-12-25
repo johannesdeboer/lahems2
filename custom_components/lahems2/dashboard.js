@@ -355,6 +355,18 @@ class Lahems2Overview extends HTMLElement {
     return list;
   }
 
+  dataStatusLabel(entity) {
+    if (!entity) return this.t("waiting_for_lahems2", "Waiting for LAHEMS2");
+    const label = this._hass.formatEntityState?.(entity);
+    if (label && label !== entity.state) return label;
+    switch (entity.state) {
+      case "ready": return "Ready";
+      case "check_inputs": return "Check inputs";
+      case "unavailable": return this.t("unavailable", "Unavailable");
+      default: return this.t("unknown", "Unknown");
+    }
+  }
+
   renderOverview() {
     const {actual, proposed, energy_balance: balance, data_status: status} = this.sources;
     const power = {...balance?.attributes, ...this.snapshot?.energy_balance};
@@ -434,7 +446,7 @@ class Lahems2Overview extends HTMLElement {
       }
       list.append(item);
     }
-    this.attention.replaceChildren(element("h2", this.t("data_status", "Data status")), element("p", usableState(status, this.t("waiting_for_lahems2", "Waiting for LAHEMS2"))));
+    this.attention.replaceChildren(element("h2", this.t("data_status", "Data status")), element("p", this.dataStatusLabel(status)));
     if (issues.length) this.attention.append(list);
   }
 

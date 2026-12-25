@@ -4,7 +4,7 @@ title: "Align contributor and setup docs with the current integration"
 executor: codex
 size: M
 phase: 2
-status: backlog
+status: done
 shape: ship
 depends_on: []
 files: [docs/ARCHITECTURE.md, README.md, custom_components/lahems2/quality_scale.yaml, custom_components/lahems2/lahems2-dashboard.yaml, docs/CONTEXT.md, CHANGELOG.md]

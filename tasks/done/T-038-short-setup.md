@@ -4,7 +4,7 @@ title: "Allow Shadow setup with just a battery and a price sensor"
 executor: claude
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/config_flow.py, custom_components/lahems2/const.py, custom_components/lahems2/translations/en.json, tests/test_config_flow.py, docs/CONTEXT.md, CHANGELOG.md, custom_components/lahems2/inputs.py, custom_components/lahems2/model.py, custom_components/lahems2/coordinator.py, custom_components/lahems2/sensor.py, scripts/test_run.py, tests/test_milestone.py, docs/USER-GUIDE.md, README.md, custom_components/lahems2/dashboard.js]

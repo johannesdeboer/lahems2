@@ -4,7 +4,7 @@ title: "Verify freshness before manual mode changes"
 executor: claude
 size: M
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/battery_control.py, custom_components/lahems2/battery_coordination.py, custom_components/lahems2/const.py, custom_components/lahems2/inputs.py, tests/test_live_mode_safety.py, docs/USER-GUIDE.md, docs/CONTEXT.md, CHANGELOG.md]

@@ -8,6 +8,7 @@ import pytest
 from homeassistant import config_entries
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
+from homeassistant.helpers.translation import async_get_translations
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.lahems2.battery_control import CONTROL
@@ -283,6 +284,27 @@ async def test_fleet_dispatch_is_saved_and_removed(hass):
     assert FLEET not in entry.data[SETTINGS]
 
 
+async def test_phase_choices_use_translations_and_preserve_values(hass, household):
+    entry = add_entry(hass, {"grid_meter": GRID}, batteries=[{
+        "battery_power": "sensor.battery_power", "battery_soc": "sensor.battery_state_of_charge",
+    }])
+    manager = hass.config_entries.options
+    labels = await async_get_translations(hass, "en", "selector", [DOMAIN])
+    for section, values, field in (
+        ("ev_source", {}, "ev_phase"),
+        ("batteries", {"battery_slot": "0"}, "phase"),
+    ):
+        result = await choose(manager, entry, section)
+        result = await submit(manager, result, section, values)
+        picker = next(v for k, v in result["data_schema"].schema.items() if k.schema == field)
+        assert picker.config["translation_key"] == "phase"
+        assert picker.config["options"] == ["unset", "l1", "l2", "l3", "balanced"]
+        assert [labels[f"component.{DOMAIN}.selector.phase.options.{v}"] for v in picker.config["options"]] == [
+            "Not confirmed", "L1", "L2", "L3", "All three phases (balanced)",
+        ]
+        manager.async_abort(result["flow_id"])
+
+
 async def test_battery_sections_add_from_storage_and_edit(hass, household):
     identity, power = "sensor.home_battery_energy_in", "sensor.home_battery_power"
     hass.states.async_set(power, "50", {"device_class": "power", "unit_of_measurement": "W"})
@@ -306,10 +328,11 @@ async def test_battery_sections_add_from_storage_and_edit(hass, household):
         result = await choose(manager, entry, "batteries")
         result = await submit(manager, result, "batteries", {"battery_slot": "0"})
         result = await submit(manager, result, "battery", {
-            **BATTERY, "battery_power": "sensor.battery_power", "capacity": 7,
+            **BATTERY, "battery_power": "sensor.battery_power", "capacity": 7, "phase": "balanced",
         })
     assert result["type"] == FlowResultType.CREATE_ENTRY
     assert [battery["capacity"] for battery in entry.data[BATTERIES]] == [7]
+    assert entry.data[BATTERIES][0]["phase"] == "balanced"
 
 
 async def test_battery_control_without_batteries_aborts(hass):

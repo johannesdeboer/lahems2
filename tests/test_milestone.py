@@ -22,6 +22,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.lahems2 import sensor
 from custom_components.lahems2.const import (
+    BATTERY_ROLES,
     BACKUP, BATTERIES, BINDINGS, DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH,
     LIVE, MODE, OPERATING_MODE, PRIMARY, RELAY, SETTINGS, SHADOW, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
@@ -561,8 +562,9 @@ async def test_storage_source_can_only_be_used_once(hass, household):
 
         result = await choose(manager, entry, "ev_source")
         result = await submit(manager, result, "ev_source", {"use_v2g": True, "energy_storage": identity})
-        result = await submit(manager, result, "ev", {"ev_power": ev_power, "ev_schedule": schedule})
+        result = await submit(manager, result, "ev", {"ev_power": ev_power, "ev_schedule": schedule, "ev_phase": "unset"})
         assert result["type"] == FlowResultType.CREATE_ENTRY
+        assert entry.data[SETTINGS]["ev_phase"] == "unset"
         assert entry.data[SETTINGS]["ev_energy_source"] == identity
         assert inputs.snapshot(entry.data)["energy"]["ev_w"] == -800
     await hass.async_block_till_done()
@@ -770,6 +772,18 @@ async def test_configured_sources_are_read_only_device_entities(hass, household)
         mirrored_soc = readings[battery_name, "sensor.battery_state_of_charge"]
         assert float(mirrored_soc.state) == 64
         mirrored_entity = registry.async_get(mirrored_soc.entity_id)
+        assert mirrored_entity.translation_key == "input_battery_soc"
+        assert mirrored_entity.original_name == "State of charge"
+        power = entry.data[BATTERIES][0][BINDINGS]["battery_power"]
+        soc = entry.data[BATTERIES][0][BINDINGS]["battery_soc"]
+        assert mirrored_entity.unique_id == (
+            f"{entry.entry_id}_configured_input_battery_{sensor._binding_key(power)}"
+            f"_battery_soc_{sensor._binding_key(soc)}"
+        )
+        room = registry.async_get(readings["Pellet stove", indoor].entity_id)
+        assert room.translation_key == "input_pellet_room_temperatures"
+        assert room.original_name == "Pellet stove room temperature 1"
+        assert registry.async_get(readings["Heat pump", THERMOSTAT].entity_id).original_name == "Heat pump thermostat"
         assert mirrored_entity.entity_id.startswith("sensor.lahems_")
         devices.async_update_device(mirrored_entity.device_id, name_by_user="My EcoFlow")
         registry.async_update_entity(mirrored_entity.entity_id, name="Custom SoC")
@@ -953,6 +967,14 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
         assert "phase_l2_power" in fields
         assert not {"phase_l2_import", "phase_l2_export"} & fields
     manager.async_abort(result["flow_id"])
+
+
+def test_all_input_roles_have_mirror_names():
+    path = Path(sensor.__file__).with_name("translations") / "en.json"
+    names = json.loads(path.read_text(encoding="utf-8"))["entity"]["sensor"]
+    for key, role in (sensor.ROLES | BATTERY_ROLES).items():
+        name = names[f"input_{key}"]["name"]
+        assert name and ("{number}" in name) == role.multiple
 
 
 def test_enum_sensor_options_match_translations():

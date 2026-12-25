@@ -27,19 +27,19 @@ from .model import numeric_value
 PARALLEL_UPDATES = 0
 
 _P1_DEVICES = {
-    "grid": ("grid_meter", "primary", "Primary P1 meter"),
-    "backup_grid": ("backup_grid_meter", "backup", "Backup P1 meter"),
+    "grid": ("grid_meter", "primary", "primary_grid"),
+    "backup_grid": ("backup_grid_meter", "backup", "backup_grid"),
 }
 _INPUT_GROUPS = {
-    **dict.fromkeys(ZONE_ROLES, ("temperatures", "Temperature monitoring")),
-    **dict.fromkeys(HEAT_ROLES, ("heat_pump", "Heat pump")),
-    **dict.fromkeys((*PELLET_ROLES, RELAY, "stove_room_temperature"), ("pellet_stove", "Pellet stove")),
-    **dict.fromkeys(PLAN_ROLES, ("forecasts", "Planning forecasts")),
+    **dict.fromkeys(ZONE_ROLES, "temperatures"),
+    **dict.fromkeys(HEAT_ROLES, "heat_pump"),
+    **dict.fromkeys((*PELLET_ROLES, RELAY, "stove_room_temperature"), "pellet_stove"),
+    **dict.fromkeys(PLAN_ROLES, "forecasts"),
     **dict.fromkeys(("grid_meter", "import_price", "export_price", *PHASE_ROLES, *PHASE_METER_ROLES),
-                    ("grid", "Electricity grid")),
-    **dict.fromkeys(BACKUP_METER_ROLES, ("backup_grid", "Backup P1 meter")),
-    **dict.fromkeys(("pv_power", "solar_forecast"), ("solar", "Solar")),
-    **dict.fromkeys(("ev_power", "ev_connected", "ev_soc", "ev_departure", "ev_schedule"), ("ev", "Electric vehicle")),
+                    "grid"),
+    **dict.fromkeys(BACKUP_METER_ROLES, "backup_grid"),
+    **dict.fromkeys(("pv_power", "solar_forecast"), "solar"),
+    **dict.fromkeys(("ev_power", "ev_connected", "ev_soc", "ev_departure", "ev_schedule"), "ev"),
 }
 
 
@@ -66,12 +66,14 @@ async def async_setup_entry(
             meters[meter.unique_id] = meter
     entities.extend(meters.values())
     inputs = {}
+    numbers = {}
     battery_names = coordinator.battery_names()
     for key, label, role, binding, battery_index in input_bindings(coordinator.profile):
         if not binding:
             continue
         if battery_index is None:
-            group, name = _INPUT_GROUPS[key]
+            group = _INPUT_GROUPS[key]
+            name = group
             if group in _P1_DEVICES and bindings.get(_P1_DEVICES[group][0]):
                 name = _P1_DEVICES[group][2]
         else:
@@ -79,7 +81,9 @@ async def async_setup_entry(
             power = battery[BINDINGS].get("battery_power") or binding
             group = f"battery_{_binding_key(power)}"
             name = battery_names[battery_index - 1]
-        sensor = ConfiguredInput(coordinator, entry, key, label, role, group, name, binding)
+        if role.multiple:
+            numbers[key] = numbers.get(key, 0) + 1
+        sensor = ConfiguredInput(coordinator, entry, key, label, role, group, name, binding, numbers.get(key))
         inputs.setdefault(sensor.unique_id, sensor)
 
     # Options edits reload the platform. Drop only mirrors that are no longer configured.
@@ -126,7 +130,10 @@ def _binding_key(binding: dict) -> str:
 
 
 def _device_info(entry, key, name):
-    return DeviceInfo(identifiers={(DOMAIN, f"{entry.entry_id}_{key}")}, name=name)
+    identifiers = {(DOMAIN, f"{entry.entry_id}_{key}")}
+    if key.startswith("battery_"):
+        return DeviceInfo(identifiers=identifiers, name=name)
+    return DeviceInfo(identifiers=identifiers, translation_key=name)
 
 
 class SnapshotSensor(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
@@ -241,11 +248,13 @@ class ConfiguredInput(CoordinatorEntity[SnapshotCoordinator], SensorEntity):
     _attr_has_entity_name = True
     _unrecorded_attributes = frozenset({"last_reported", "max_age_minutes"})
 
-    def __init__(self, coordinator, entry, key, label, role, group, name, binding):
+    def __init__(self, coordinator, entry, key, label, role, group, name, binding, number):
         super().__init__(coordinator)
         self._label = label
         self._numeric = role.numeric
-        self._attr_name = role.label if key.startswith("battery_") else label
+        self._attr_translation_key = f"input_{key}"
+        if role.multiple:
+            self._attr_translation_placeholders = {"number": str(number)}
         self._attr_device_info = _device_info(entry, group, name)
         self._attr_unique_id = (
             f"{entry.entry_id}_configured_input_{group}_{key}_{_binding_key(binding)}"
@@ -316,7 +325,7 @@ class PelletStove(SnapshotSensor):
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry)
-        self._attr_device_info = _device_info(entry, "pellet_stove", "Pellet stove")
+        self._attr_device_info = _device_info(entry, "pellet_stove", "pellet_stove")
 
     @property
     def native_value(self):
@@ -336,7 +345,7 @@ class WoodStove(SnapshotSensor):
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator, entry)
-        self._attr_device_info = _device_info(entry, "wood_stove", "Wood stove")
+        self._attr_device_info = _device_info(entry, "wood_stove", "wood_stove")
 
     @property
     def native_value(self):

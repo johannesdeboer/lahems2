@@ -114,6 +114,8 @@ Entities: `DataStatus`, `Actual`, `Proposed`, `EnergyBalance`, `PelletStove`,
 `has_entity_name`, `translation_key` (see `translations/en.json` → `entity.sensor`),
 default icons in `icons.json` for translated sensors, and compact
 `extra_state_attributes` with `_unrecorded_attributes`.
+Mirrors use `input_<role>` keys and a `{number}` placeholder for repeated inputs.
+Fixed device names use `device` translations. Battery names come from the coordinator.
 Data status, Actual and P1 meter status use ENUM keys with translated states.
 `sensor.py` sets `PARALLEL_UPDATES = 0`.
 Panels find their sensor by the `lahems2_view` attribute. Energy Balance exposes
@@ -165,7 +167,9 @@ record's fingerprint (hash of all other battery settings), so any remap voids it
 grid and tariffs, solar, EV, home batteries, operating mode, Energy sources).
 The options flow's `_finish` writes the profile to `entry.data` and schedules a
 reload. Step ids and field labels are in `translations/en.json` under `config` and
-`options`. Setup: area → (area_temperatures) → temperatures → heat → energy →
+`options`. Fixed choices use `selector` translations with stable stored values.
+Mixed choices and previews use `common.flow_*` strings and mirror names.
+Setup: area → (area_temperatures) → temperatures → heat → energy →
 (battery) → review. Turning off `heating` on the area step sets `_short`: it
 jumps to energy, then battery, then review (four screens). `_roles()` makes
 `SHORT_SETUP_OPTIONAL` (indoor temperature, thermostat, grid meter) optional on

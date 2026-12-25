@@ -4,7 +4,7 @@ title: "Prepare and verify the next owner-published beta"
 executor: johannes
 size: M
 phase: 2
-status: backlog
+status: done
 shape: ship
 depends_on: [T-047]
 files: [custom_components/lahems2/manifest.json, CHANGELOG.md]

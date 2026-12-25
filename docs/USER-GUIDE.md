@@ -264,6 +264,13 @@ controller's ownership.
 Manual mode requests are available in Live Mode. Shadow Mode continues
 to show planning previews and accepts configuration of controller mappings.
 
+A manual mode request also needs current battery telemetry. If the battery's
+measured power or state of charge is missing, unavailable, or older than two
+minutes, the mode buttons are disabled and the card says which reading is not
+fresh. LAHEMS2 then sends nothing: the battery keeps the mode its controller
+already has, and any change must be made on the controller itself until both
+readings update again.
+
 ### Coordinated battery dispatch
 
 The **Coordination** card previews **Trading**, **NoM**, **Pause**,

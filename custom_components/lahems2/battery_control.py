@@ -2,6 +2,7 @@
 
 import asyncio
 from collections import Counter
+from datetime import timedelta
 from hashlib import sha256
 import json
 
@@ -14,8 +15,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 from homeassistant.util.dt import utcnow
 
-from .const import BATTERIES, BINDINGS, DOMAIN, get_state, live_mode_enabled
+from .const import BATTERIES, BATTERY_MAX_AGE, BINDINGS, DOMAIN, get_state, live_mode_enabled
 from .energy import timestamp
+from .model import numeric_value
 
 CONTROL = "control"
 COMMISSIONING = "commissioning"
@@ -84,9 +86,21 @@ def mode_options(state):
     return [option for option in options if isinstance(option, str) and option]
 
 
+def _stale_reading(hass, bindings, now):
+    """Explain why a battery's measured power or SoC cannot back a mode change."""
+    for key, label in (("battery_power", "measured power"), ("battery_soc", "state of charge")):
+        entity_id = _bound_entity(hass, bindings.get(key), {"sensor"})
+        state = hass.states.get(entity_id) if entity_id else None
+        if (state is None or numeric_value(state.state) is None
+                or not timedelta(0) <= now - state.last_reported < BATTERY_MAX_AGE):
+            return f"No fresh {label} reading"
+    return None
+
+
 def battery_controls(hass, batteries):
     """Report each configured controller and the modes it can currently accept."""
     controls = []
+    now = utcnow()
     for battery in batteries:
         config = battery.get(CONTROL, {})
         power = battery.get(BINDINGS, {}).get("battery_power", {})
@@ -108,7 +122,7 @@ def battery_controls(hass, batteries):
         elif not hass.services.has_service(domain, "select_option"):
             reason = "Mode action unavailable"
         else:
-            reason = None
+            reason = _stale_reading(hass, battery.get(BINDINGS, {}), now)
         current = next((mode for mode, option in modes.items() if options and state.state == option), None)
         controls.append({
             "id": power.get("registry_id") or power.get("entity_id"),

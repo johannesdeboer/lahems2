@@ -35,6 +35,7 @@ top-level folder.
   the overview updates from import to export. The printed folder (override with `--out FOLDER`)
   contains `report.md`, screenshots and `home-assistant.log`. Failed checks, including websocket
   errors, return exit code 1. Look for `*-failure.png` on a panel or grid refresh timeout.
+
 - Task files: `python scripts/tasks.py check`, `list`, `next --executor local`, `pack T-0xx`.
 - Lint and format checks: `pre-commit run --all-files` (`.pre-commit-config.yaml`: ruff
   lint, codespell, prettier check on `.github/` and `docs/`, YAML and whitespace hooks).

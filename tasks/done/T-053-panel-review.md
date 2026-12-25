@@ -4,7 +4,7 @@ title: "Define visual and keyboard acceptance for the panels"
 executor: codex
 size: M
 phase: 3
-status: backlog
+status: done
 shape: scout
 depends_on: []
 files: []

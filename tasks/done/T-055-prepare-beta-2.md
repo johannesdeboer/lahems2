@@ -4,7 +4,7 @@ title: "Prepare 0.5.0-beta.2 and make next mergeable into main"
 executor: claude
 size: S
 phase: 2
-status: ready
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/manifest.json, CHANGELOG.md, .github/workflows/release.yml]
@@ -46,3 +46,4 @@ add an older `release.yml`. Escalate if any other file conflicts. Don't tag or r
 ## Log
 
 - 2026-12-27: Drafted on the owner's request (claude).
+- 2026-12-27 (claude): Merged origin/main (only release.yml conflicted, next's version kept), set the manifest to 0.5.0-beta.2 and moved the changelog items. All acceptance commands pass; 204 tests passed.

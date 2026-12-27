@@ -4,7 +4,7 @@ title: "Prepare 0.5.0-beta.2 and make next mergeable into main"
 executor: claude
 size: S
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: []
 files: [custom_components/lahems2/manifest.json, CHANGELOG.md, .github/workflows/release.yml]

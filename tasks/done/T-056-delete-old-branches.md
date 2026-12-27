@@ -4,7 +4,7 @@ title: "Delete the 84 old branches on GitHub"
 executor: claude
 size: S
 phase: 2
-status: ready
+status: done
 shape: scout
 depends_on: []
 files: []

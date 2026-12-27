@@ -21,7 +21,7 @@ Sending commands to batteries is a separate, opt-in **Live Mode**.
 | | |
 | --- | --- |
 | Stable release | [v0.4.0](https://github.com/johannesdeboer/lahems2/releases/tag/v0.4.0) from `main` |
-| Pre-release | `0.5.0-beta.N` from `next` (where all new work goes) |
+| Pre-release | `X.Y.Z-beta.N` from `next` (where all new work goes) |
 | Home Assistant | 2026.11.1 or newer |
 | Tests | 159 tests pass, 95.52% integration line coverage; hassfest and HACS checks run in CI |
 | License | [MIT](LICENSE) |
@@ -219,8 +219,9 @@ notes per module.
 
 ## How the project is organised
 
-- **Branches.** `main` holds the stable release. All new work goes into `next`
-  and ships as beta pre-releases. `next` merges into `main` at v1.0. Release
+- **Branches.** All new work goes into `next` and ships as beta pre-releases.
+  `next` merges into `main` with every beta, and a tested beta becomes a stable
+  release from `main`. Release
   steps are in [docs/RELEASING.md](docs/RELEASING.md).
 - **Tasks.** Every piece of work is a file `tasks/T-0xx-*.md` with a goal, the
   files it may touch, an acceptance command and a status (`backlog`, `ready`,

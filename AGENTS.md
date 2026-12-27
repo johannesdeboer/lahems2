@@ -14,8 +14,8 @@ sections your task names. Do not read or summarise the whole repo.
 
 ## 2. Branches and releases
 
-- `main` = the stable release (v0.4.0) that runs in the owner's home. Never push to it.
-- `next` = integration branch for v0.5 betas and v1.0. Never push to it directly.
+- `main` = what the owner last merged from `next`; stable releases are tagged here. Never push to it.
+- `next` = development and betas; all task work lands here first. Never push to it directly.
 - One task = one branch = one PR into `next`. Branch name:
   `task/T-0xx-<executor>`, e.g. `task/T-013-local`. Start it from the latest `next`.
 - Only the owner (Johannes) merges and releases. Never tag, release, or bump

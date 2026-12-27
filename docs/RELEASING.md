@@ -4,10 +4,12 @@ Two lines of releases come from one repo:
 
 | Branch | Versions | Who gets it |
 | --- | --- | --- |
-| `main` | `0.4.0`, later `1.0.0` | Everyone; the owner's live Home Assistant |
+| `main` | `0.4.0`, `0.5.0`, later `1.0.0` | Everyone; the owner's live Home Assistant |
 | `next` | `0.5.0-beta.1`, `0.5.0-beta.2`, ... | Only installs with **Include pre-releases** on for LAHEMS2 in Marketplace (HACS): the test Home Assistant |
 
-The live Home Assistant keeps pre-releases off and stays on v0.4.0 until v1.0.
+The live Home Assistant keeps pre-releases off and only gets stable releases.
+Merging into `main` publishes nothing: only the release workflow does. Between
+releases `main` can therefore carry a beta version number.
 
 ## Publish a beta (from `next`)
 
@@ -24,6 +26,9 @@ The live Home Assistant keeps pre-releases off and stays on v0.4.0 until v1.0.
 4. On the test Home Assistant: **Settings → Marketplace → LAHEMS2 → Update** (or
    Redownload), pick the beta, restart Home Assistant.
 
+5. Open a PR from `next` into `main` and merge it with **Create a merge commit**.
+   Don't squash: that makes the next merge conflict. Keep the `next` branch.
+
 Check locally first: `python scripts/release_notes.py --branch next`.
 
 ## Reset the test Home Assistant
@@ -31,8 +36,16 @@ Check locally first: `python scripts/release_notes.py --branch next`.
 Proxmox snapshots aren't available, so restore the full backup named `clean`
 (**Settings → System → Backups**), then install the beta again.
 
-## Stable v1.0 (later)
+## Publish a stable release (from `main`)
 
-When the Phase 4 gate passes: merge `next` into `main`, set the version to
-`1.0.0`, add the changelog section, and run the workflow on `main`. It then
-creates a normal (latest) release that every HACS install sees.
+Do this when a beta passed its test on the test Home Assistant. `1.0.0` also needs
+the Phase 4 gate in the README.
+
+1. Check that the integration code on `next` is still the tested beta:
+   `git diff --stat v0.5.0-beta.2 origin/next -- custom_components` prints nothing.
+   Otherwise publish and test another beta first.
+2. In one small PR into `next`: set the manifest version without the suffix, e.g.
+   `0.5.0`, and add its `CHANGELOG.md` section.
+3. Merge `next` into `main` with a merge commit, as in step 5 above.
+4. Run **Release LAHEMS2** on branch `main`. It creates a normal (latest) release
+   that every HACS install sees.

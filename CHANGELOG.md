@@ -7,6 +7,8 @@ from the `next` branch; Marketplace (HACS) offers them only when
 
 ## [Unreleased]
 
+## [0.5.0-beta.2] - 2026-12-27
+
 - Setup choices, input sensor names and fixed device names now use Home Assistant translations.
 - Manual battery mode changes are refused, with the reason on the battery card, when the battery's measured power or state of charge is missing or more than two minutes old.
 - Setup has a short path for a home with only a battery and a price sensor: turn off

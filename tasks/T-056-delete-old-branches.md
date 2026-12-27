@@ -152,3 +152,4 @@ v2g-liberty-schedule-export 0a4192c57d4fef697cf739a8e42e40241b4608ba
 - 2026-12-27: Drafted on the owner's request (claude).
 - 2026-12-27: Escalated: the job forbade pushing, so no branch was deleted and no GitHub setting was changed. Left for the owner: run the script in reports/T-056.md (protects main and next, turns on automatic deletion, deletes the 84 branches), then run the acceptance checks.
 - 2026-12-27: The owner asked to run the script: all 84 branches deleted, main and next protected by a ruleset, automatic deletion on. Acceptance checks pass.
+- 2026-12-27: Checked again after PR #87 was merged: only main, next and this branch are left, both settings are still on. Report updated; nothing left to run.

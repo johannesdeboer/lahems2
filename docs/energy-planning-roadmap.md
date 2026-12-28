@@ -14,13 +14,20 @@ will compare schedules in Shadow Mode.
 
 Select V2G Liberty's measured charger power for **Measured EV power**.
 Its current scheduled power sensor reports one setpoint. A full plan requires
-a timestamped series via the [external schedule input](../README.md#read-energy-balance).
+a timestamped series via the [external schedule input](USER-GUIDE.md#read-energy-balance).
 The [V2G Liberty schedule export](v2g-liberty-schedule.md) publishes that series
 once V2G Liberty has accepted the plan.
 
 The LAHEMS2 sidebar panel shows the accepted EV schedule, the planned charging
 and discharging energy, and how much of the selected time range the plan covers.
 This makes the plan available for inspection before it is used in optimisation.
+
+**Decision (24 December 2026): V2G Liberty alone sets the EV schedule for now.**
+LAHEMS2 reads the EV's measured power and V2G Liberty's accepted schedule, and
+treats those quarters as fixed inputs. It does not propose, compare or send
+alternative EV schedules, also not in Shadow Mode, and it never writes to the
+charger. Flexible EV scheduling stays out of scope until the owner revisits this
+decision.
 
 ## Milestones
 
@@ -34,7 +41,8 @@ This makes the plan available for inspection before it is used in optimisation.
    as fixed inputs for the joint optimiser in milestone 3.
 3. **Joint optimisation in Shadow Mode.** Compare the baseline and proposed
    schedules for heating, stationary battery charge/discharge, and EV
-   charge/discharge when the vehicle is connected and available. Use import and
+   charge/discharge when the vehicle is connected and available, with the EV
+   quarters taken as fixed from V2G Liberty (see the decision above). Use import and
    export tariffs, PV and demand forecasts, storage efficiency and reserve
    limits. Show planned power, projected state of charge, expected import/export
    costs and the constraints that drove the plan. Test that an expensive
@@ -42,17 +50,18 @@ This makes the plan available for inspection before it is used in optimisation.
    intentional transfers only when explicitly modelled and enabled, and account
    for conversion losses.
 
-   The [battery comparison](../README.md#compare-a-stationary-battery-plan-in-shadow-mode)
-   implements the first part of this milestone. The [local heat comparison](../README.md#include-the-heat-pump-and-pellet-stove-in-shadow-mode)
+   The [battery comparison](USER-GUIDE.md#compare-a-stationary-battery-plan-in-shadow-mode)
+   implements the first part of this milestone. The [local heat comparison](USER-GUIDE.md#include-the-heat-pump-and-pellet-stove-in-shadow-mode)
    adds optional pellet substitution within its available fuel and useful heat
-   limits. The [room forecast](../README.md#predict-room-temperature-and-compare-space-heating-costs)
+   limits. The [room forecast](USER-GUIDE.md#predict-room-temperature-and-compare-space-heating-costs)
    adds a comfort-constrained, earlier heat-pump alternative for Price trading.
    The strategy dashboard compares that objective with Zero grid exchange and
    No intervention on the same grid and EV forecasts. A manual wood stove is
    included in equivalent fuel costs. Multi-zone heating, wood-stove heat release,
-   and explicitly modelled energy transfers are future work.
-4. **Optional execution.** Assign a single writer for each asset. Keep V2G
-   Liberty as the EV charger writer while it owns the EV schedule. Apply stationary
+   and explicitly modelled energy transfers are future work. Flexible EV
+   scheduling is not planned while V2G Liberty owns the EV schedule.
+4. **Optional execution.** Assign a single writer for each asset. V2G Liberty
+   is the only writer for the EV charger and its schedule. Apply stationary
    battery setpoints only through a verified control interface, with an explicit
    opt-in and tests for stale inputs, controller conflicts and fallback. Verify
    stationary battery control on the target hardware before promising automatic enforcement.

@@ -11,14 +11,16 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util.dt import utcnow
 
-from .battery_control import PENDING_NOM, _bound_entity, battery_controls
+from .battery_control import (
+    NOT_COMMISSIONED, _bound_entity, async_clear_lease, async_restore_lease, async_save_lease, battery_controls,
+    commissioned,
+)
 from .battery_coordination import FLEET_MODES, GRID_LIMITS, transition_exceeds_limits
-from .const import BATTERIES, DOMAIN, FLEET_LEASE, PHASE_LABELS, SETTINGS, live_mode_enabled
+from .const import BATTERIES, DOMAIN, PHASE_LABELS, SETTINGS, get_state, live_mode_enabled
 from .energy import timestamp
 from .model import numeric_value
 
 FLEET = "fleet_dispatch"
-COMMAND_LOCK = f"{DOMAIN}_battery_mode_lock"
 
 
 def fleet_offers(hass, profile, snapshot, previews, now, *, rehearsal=False):
@@ -38,15 +40,18 @@ def fleet_offers(hass, profile, snapshot, previews, now, *, rehearsal=False):
     energy = snapshot["energy"]
     batteries = energy["batteries"]
     controls = battery_controls(hass, profile.get(BATTERIES, []))
-    if hass.data.get(FLEET_LEASE, now) > now:
+    runtime = get_state(hass)
+    if (runtime.fleet_lease or now) > now:
         reason = "A fleet request may still be active. Wait for its expiry."
+    elif not rehearsal and not all(commissioned(battery) for battery in profile.get(BATTERIES, [])):
+        reason = f"{NOT_COMMISSIONED}. Every battery needs one."
     elif not rehearsal and (not state or state.state != "on"):
         reason = "The fleet controller has not confirmed readiness."
     elif not rehearsal and (
         not script_state or script_state.state != "off" or not hass.services.has_service("script", script_state.object_id)
     ):
         reason = "The fleet dispatch script is unavailable or running."
-    elif hass.data.get(PENDING_NOM) or any(
+    elif runtime.pending_nom or any(
         "nom" in control["modes"] and (control["current"] == "nom" or control["reported_option"] is None)
         for control in controls
     ):
@@ -97,6 +102,18 @@ def _within_rating(battery, target):
     return charge is not None and discharge is not None and -discharge <= target <= charge
 
 
+def _reviewed_request(entry, msg):
+    """Return the script and request the admin reviewed, or the reason it no longer applies."""
+    if entry.state is not ConfigEntryState.LOADED or not live_mode_enabled(entry.data):
+        return None, None, "LAHEMS2 settings changed. Review the updated quarter."
+    script, offers = entry.runtime_data.fresh_fleet_offers()
+    offer = offers[msg["mode"]]
+    request = offer.get("request")
+    if not request or offer["request_id"] != msg["request_id"] or timestamp(request["start"]) <= utcnow():
+        return None, None, offer["reason"] or "Review the updated quarter."
+    return script, request, None
+
+
 @websocket_api.websocket_command({
     vol.Required("type"): "lahems2/fleet_dispatch",
     vol.Required("mode"): vol.In(tuple(FLEET_MODES)),
@@ -106,7 +123,8 @@ def _within_rating(battery, target):
 @websocket_api.async_response
 async def websocket_fleet_dispatch(hass, connection, msg):
     """Submit the reviewed plan after checking it against fresh inputs."""
-    lock = hass.data.setdefault(COMMAND_LOCK, asyncio.Lock())
+    runtime = get_state(hass)
+    lock = runtime.command_lock
     if lock.locked():
         connection.send_error(msg["id"], "busy", "Another battery request is in progress.")
         return
@@ -117,18 +135,23 @@ async def websocket_fleet_dispatch(hass, connection, msg):
             connection.send_error(msg["id"], "unavailable", "LAHEMS2 is unavailable.")
             return
         entry = entries[0]
-        if not live_mode_enabled(entry.options or entry.data):
+        if not live_mode_enabled(entry.data):
             connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to submit a quarter.")
             return
-        coordinator = entry.runtime_data
-        script, offers = coordinator.fresh_fleet_offers()
-        offer = offers[msg["mode"]]
-        request = offer.get("request")
-        if not request or offer["request_id"] != msg["request_id"] or timestamp(request["start"]) <= utcnow():
-            connection.send_error(msg["id"], "plan_changed", offer["reason"] or "Review the updated quarter.")
+        await async_restore_lease(hass, entry)
+        script, request, reason = _reviewed_request(entry, msg)
+        if not request:
+            connection.send_error(msg["id"], "plan_changed", reason)
             return
         expires = timestamp(request["expires_at"])
-        hass.data[FLEET_LEASE] = expires
+        await async_save_lease(hass, entry, expires)
+        # Settings, sensors or the clock can change during the write. No await between this check and the call.
+        script, request, reason = _reviewed_request(entry, msg)
+        if not request:
+            await async_clear_lease(hass, entry)
+            connection.send_error(msg["id"], "plan_changed", reason)
+            return
+        runtime.fleet_lease = expires
         try:
             async with asyncio.timeout(8):
                 response = await hass.services.async_call(
@@ -143,7 +166,7 @@ async def websocket_fleet_dispatch(hass, connection, msg):
                 connection.send_result(msg["id"], {"expires_at": request["expires_at"]})
                 return
             if response.get("accepted") is False:
-                hass.data.pop(FLEET_LEASE, None)
+                await async_clear_lease(hass, entry)
                 connection.send_error(msg["id"], "rejected", "The fleet controller rejected this quarter.")
                 return
         connection.send_error(msg["id"], "unconfirmed", "The fleet controller did not acknowledge this request.")

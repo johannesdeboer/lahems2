@@ -1,5 +1,7 @@
 """Exercise the setup, Configure and Data Status with Home Assistant Core."""
 
+from copy import deepcopy
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,17 +11,22 @@ import pytest
 import yaml
 from homeassistant import config_entries
 from homeassistant.components import frontend
-from homeassistant.core import SupportsResponse
+from homeassistant.components.sensor import SensorDeviceClass
+from homeassistant.core import SupportsResponse, callback
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.debounce import Debouncer
 from homeassistant.helpers import area_registry as ar, device_registry as dr, entity_registry as er
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
+from custom_components.lahems2 import sensor
 from custom_components.lahems2.const import (
+    BATTERY_ROLES,
     BACKUP, BATTERIES, BINDINGS, DOMAIN, HIDE_LEGACY_DASHBOARDS, LOVELACE_DASHBOARD_PATH,
     LIVE, MODE, OPERATING_MODE, PRIMARY, RELAY, SETTINGS, SHADOW, TARIFF_MAX_AGE, TEMPERATURE_MAX_AGE,
 )
-from custom_components.lahems2.battery_control import CONTROL, battery_controls
+from custom_components.lahems2.battery_control import COMMISSIONING, CONTROL, battery_controls, fingerprint
 from custom_components.lahems2.fleet_dispatch import FLEET, fleet_offers
 from custom_components.lahems2.fleet_test import PANEL_PATH as FLEET_TEST_PATH
 from custom_components.lahems2.inputs import Inputs
@@ -30,6 +37,19 @@ THERMOSTAT = "climate.heat_pump"
 GRID = "sensor.grid_power"
 RELAY_ENTITY = "switch.pellet_heat_request"
 UNASSIGNED = "sensor.unassigned_temperature"
+
+
+@pytest.fixture(autouse=True)
+def immediate_snapshot_updates():
+    """Keep these integration scenarios independent of the refresh interval."""
+    class ImmediateDebouncer(Debouncer):
+        @callback
+        def async_schedule_call(self):
+            if self.function is not None:
+                self.function()
+
+    with patch("custom_components.lahems2.coordinator.Debouncer", ImmediateDebouncer):
+        yield
 
 
 @pytest.fixture
@@ -108,7 +128,7 @@ async def test_import_dashboard_and_hide_legacy_sidebar_without_overwriting_layo
     assert (await client.receive_json())["success"]
     template = Path(__file__).parents[1] / "custom_components/lahems2/lahems2-dashboard.yaml"
     config = yaml.safe_load(template.read_text())
-    assert [view["path"] for view in config["views"]] == ["overview", "home-batteries", "energy-shadow", "ecoflow"]
+    assert [view["path"] for view in config["views"]] == ["overview", "home-batteries", "energy-shadow"]
     config["views"][1]["title"] = "My batteries"
     await client.send_json({
         "id": 2, "type": "lovelace/config/save", "url_path": LOVELACE_DASHBOARD_PATH, "config": config,
@@ -118,8 +138,8 @@ async def test_import_dashboard_and_hide_legacy_sidebar_without_overwriting_layo
     result = await submit(manager, result, "dashboard", {HIDE_LEGACY_DASHBOARDS: True})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
-    assert entry.options[SETTINGS]["import_limit_w"] == 3500
-    assert entry.options[SETTINGS][HIDE_LEGACY_DASHBOARDS]
+    assert entry.data[SETTINGS]["import_limit_w"] == 3500
+    assert entry.data[SETTINGS][HIDE_LEGACY_DASHBOARDS]
     panels = hass.data[frontend.DATA_PANELS]
     assert panels[LOVELACE_DASHBOARD_PATH].sidebar_title == "LAHEMS2"
     assert not panels["lahems2-overview"].sidebar_title
@@ -139,10 +159,10 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     }})
     hass.states.async_set(guard, "on")
     inputs = Inputs(hass)
-    entry = MockConfigEntry(domain=DOMAIN, data={BATTERIES: [{BINDINGS: {
+    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": inputs.bind(GRID)}, BATTERIES: [{BINDINGS: {
         "battery_power": inputs.bind("sensor.battery_power"),
         "battery_soc": inputs.bind("sensor.battery_state_of_charge"),
-    }}]})
+    }, "power_sign": "positive_charge", "charge_limit": 800, "discharge_limit": 800}]})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -156,8 +176,8 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert hass.states.get(helper).state == "Pause"
-    assert entry.options[BATTERIES][0][CONTROL]["modes"] == {"pause": "Pause", "nom": "Zero on meter"}
-    battery_id = battery_controls(hass, entry.options[BATTERIES])[0]["id"]
+    assert entry.data[BATTERIES][0][CONTROL]["modes"] == {"pause": "Pause", "nom": "Zero on meter"}
+    battery_id = battery_controls(hass, entry.data[BATTERIES])[0]["id"]
     client = await hass_ws_client(hass)
     command = {"type": "lahems2/battery_mode", "battery": battery_id}
 
@@ -167,11 +187,12 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
 
     result = await choose(manager, entry, "operating_mode")
     result = await submit(manager, result, "operating_mode", {OPERATING_MODE: LIVE})
+    result = await submit(manager, result, "live_mode_confirm", {"confirm": True})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert hass.states.get(helper).state == "Pause"
     assert status(hass, entry)["mode"] == "Live Mode"
-    assert entry.options[BATTERIES][0][CONTROL]["modes"]["nom"] == "Zero on meter"
+    assert entry.data[BATTERIES][0][CONTROL]["modes"]["nom"] == "Zero on meter"
 
     await client.send_json({**command, "id": 2, "mode": "max_buy"})
     assert (await client.receive_json())["error"]["code"] == "mode_unavailable"
@@ -179,7 +200,7 @@ async def test_manual_battery_control_uses_configured_helper_and_guard(hass, has
     assert (await client.receive_json())["result"] == {"reported": True, "option": "Zero on meter", "helper": True}
     await hass.async_block_till_done()
     energy = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
-    assert hass.states.get(energy).attributes["battery_controls"][0]["current"] == "nom"
+    assert entry.runtime_data.snapshot_payload()["energy_balance"]["battery_controls"][0]["current"] == "nom"
 
     hass.states.async_set(guard, "off")
     await client.send_json({**command, "id": 4, "mode": "pause"})
@@ -205,12 +226,18 @@ async def test_manual_nom_blocks_another_controller_and_shared_select(hass):
         raise AssertionError("Inspecting capabilities must not call a service")
 
     hass.services.async_register("select", "select_option", select_option)
+    for suffix in ("a", "b"):
+        hass.states.async_set(f"sensor.battery_{suffix}_power", "0")
+        hass.states.async_set(f"sensor.battery_{suffix}_soc", "50")
     batteries = [
-        {BINDINGS: {"battery_power": {"entity_id": f"sensor.battery_{suffix}_power"}},
+        {BINDINGS: {"battery_power": {"entity_id": f"sensor.battery_{suffix}_power"},
+                    "battery_soc": {"entity_id": f"sensor.battery_{suffix}_soc"}},
          CONTROL: {"enabled": True, "entity": {"entity_id": f"select.battery_{suffix}"},
                    "modes": {"pause": "idle", "nom": "meter"}}}
         for suffix in ("a", "b")
     ]
+    for battery in batteries:
+        battery[COMMISSIONING] = {"fingerprint": fingerprint(battery)}
     first, second = battery_controls(hass, batteries)
     assert first["modes"]["nom"]["reason"]
     assert first["modes"]["pause"]["reason"] is None
@@ -232,7 +259,7 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
         return {"request_id": request["request_id"], "accepted": True}
 
     hass.services.async_register("script", "test_fleet", accept, supports_response=SupportsResponse.ONLY)
-    entry = MockConfigEntry(domain=DOMAIN, data={})
+    entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": {"entity_id": GRID}}})
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
@@ -281,6 +308,7 @@ async def test_joint_quarter_requires_review_and_one_acknowledged_script_call(ha
     manager = hass.config_entries.options
     result = await choose(manager, entry, "operating_mode")
     result = await submit(manager, result, "operating_mode", {OPERATING_MODE: LIVE})
+    result = await submit(manager, result, "live_mode_confirm", {"confirm": True})
     assert result["type"] == FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert not calls
@@ -338,7 +366,7 @@ def status(hass, entry):
     assert entity_id
     state = hass.states.get(entity_id)
     assert state
-    return state.attributes
+    return {**state.attributes, **entry.runtime_data.snapshot_payload()["data_status"]}
 
 
 @pytest.mark.parametrize("with_relay", [False, True])
@@ -393,6 +421,7 @@ async def test_setup_and_edit_in_shadow_mode(hass, household, with_relay):
         assert (RELAY in entry.data[BINDINGS]) == with_relay
         if with_relay:
             assert attrs["roles"]["Battery 1 · Measured power"]["reading"] == "-120"
+            assert " · " not in attrs["roles"]["Battery 1 · Measured power"]["display_name"]
             assert attrs["roles"]["Measured EV power"]["reading"] == "800"
 
         options = hass.config_entries.options
@@ -404,7 +433,7 @@ async def test_setup_and_edit_in_shadow_mode(hass, household, with_relay):
         result = await submit(options, result, "area_temperatures", {PRIMARY: backup})
         result = await submit(options, result, "temperatures", {PRIMARY: UNASSIGNED, TEMPERATURE_MAX_AGE: 8})
         assert result["type"] == FlowResultType.CREATE_ENTRY
-        assert (RELAY in entry.options[BINDINGS]) == with_relay
+        assert (RELAY in entry.data[BINDINGS]) == with_relay
         result = await choose(options, entry, "heating_source")
         result = await submit(options, result, "heating_source", {})
         heat = {"thermostat": THERMOSTAT}
@@ -421,7 +450,7 @@ async def test_setup_and_edit_in_shadow_mode(hass, household, with_relay):
             result = await choose(options, entry, "batteries")
             result = await submit(options, result, "batteries", {"battery_slot": "0"})
             result = await submit(options, result, "battery", {"remove_battery": True})
-            assert not entry.options[BATTERIES]
+            assert not entry.data[BATTERIES]
         assert result["type"] == FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
         attrs = status(hass, entry)
@@ -455,6 +484,7 @@ async def test_energy_import_keeps_saved_sections_and_reads_live_values(hass, ho
         BATTERIES: [],
     })
     entry.add_to_hass(hass)
+    saved = deepcopy(dict(entry.data))
     prefs = {
         "energy_sources": [
             {"type": "grid", "stat_rate": GRID, "stat_energy_from": counter, "entity_energy_price": "sensor.import_price"},
@@ -477,8 +507,8 @@ async def test_energy_import_keeps_saved_sections_and_reads_live_values(hass, ho
         assert stale["type"] == FlowResultType.ABORT
         assert stale["reason"] == "settings_changed"
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    profile = entry.options
-    assert profile[BINDINGS][PRIMARY] == entry.data[BINDINGS][PRIMARY]
+    profile = entry.data
+    assert profile[BINDINGS][PRIMARY] == saved[BINDINGS][PRIMARY]
     assert profile[BINDINGS]["grid_meter"]["entity_id"] == GRID
     assert [binding["entity_id"] for binding in profile[BINDINGS]["pv_power"]] == solar
     assert profile[SETTINGS] == {"grid_positive_export": False, "import_limit_w": 8000}
@@ -511,6 +541,7 @@ async def test_storage_source_can_only_be_used_once(hass, household):
         }],
     })
     entry.add_to_hass(hass)
+    saved = deepcopy(dict(entry.data))
     manager = hass.config_entries.options
     with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data=prefs)):
         result = await choose(manager, entry, "ev_source")
@@ -521,7 +552,7 @@ async def test_storage_source_can_only_be_used_once(hass, household):
         assert defaults["ev_schedule"] == schedule
         result = await submit(manager, result, "ev", {"ev_power": ev_power, "ev_schedule": schedule})
         assert result["errors"] == {"ev_power": "storage_used_for_battery"}
-        assert not entry.options
+        assert entry.data == saved
         manager.async_abort(result["flow_id"])
 
         result = await choose(manager, entry, "batteries")
@@ -531,10 +562,11 @@ async def test_storage_source_can_only_be_used_once(hass, household):
 
         result = await choose(manager, entry, "ev_source")
         result = await submit(manager, result, "ev_source", {"use_v2g": True, "energy_storage": identity})
-        result = await submit(manager, result, "ev", {"ev_power": ev_power, "ev_schedule": schedule})
+        result = await submit(manager, result, "ev", {"ev_power": ev_power, "ev_schedule": schedule, "ev_phase": "unset"})
         assert result["type"] == FlowResultType.CREATE_ENTRY
-        assert entry.options[SETTINGS]["ev_energy_source"] == identity
-        assert inputs.snapshot(entry.options)["energy"]["ev_w"] == -800
+        assert entry.data[SETTINGS]["ev_phase"] == "unset"
+        assert entry.data[SETTINGS]["ev_energy_source"] == identity
+        assert inputs.snapshot(entry.data)["energy"]["ev_w"] == -800
     await hass.async_block_till_done()
     assert await hass.config_entries.async_unload(entry.entry_id)
 
@@ -572,17 +604,16 @@ async def test_shadow_plan_reads_live_sources_and_stops_at_missing_quarter(hass,
     })
     entry.add_to_hass(hass)
     hass.config.currency = "EUR"
-    with patch("custom_components.lahems2.sensor.utcnow", return_value=start):
+    with patch("custom_components.lahems2.coordinator.utcnow", return_value=start):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
-        entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
-        plan = hass.states.get(entity_id).attributes["shadow_plan"]
+        plan = entry.runtime_data.snapshot_payload()["energy_balance"]["shadow_plan"]
         assert plan["status"] == "Available"
         assert len(plan["intervals"]) == 2
         assert plan["proposed_cost"] < plan["baseline_cost"]
         hass.states.async_set(prices, "unavailable")
         await hass.async_block_till_done()
-        assert hass.states.get(entity_id).attributes["shadow_plan"]["status"] == "Waiting for forecasts"
+        assert entry.runtime_data.snapshot_payload()["energy_balance"]["shadow_plan"]["status"] == "Waiting for forecasts"
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -623,13 +654,12 @@ async def test_room_forecast_and_strategies_use_configured_space_heat_sources(ha
     hass.config.components.add("recorder")
     model = ThermalModel(0.02, 0.2, 1500, 0.25, 100)
     with (
-        patch("custom_components.lahems2.sensor.utcnow", return_value=now),
-        patch("custom_components.lahems2.sensor.async_fit_from_history", return_value=model) as calibration,
+        patch("custom_components.lahems2.coordinator.utcnow", return_value=now),
+        patch("custom_components.lahems2.coordinator.async_fit_from_history", return_value=model) as calibration,
     ):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
-        entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
-        plan = hass.states.get(entity_id).attributes["shadow_plan"]
+        plan = entry.runtime_data.snapshot_payload()["energy_balance"]["shadow_plan"]
         calibration.assert_awaited_once_with(hass, now, (UNASSIGNED, outdoor, power))
         assert plan["thermal"]["outdoor_source"] == "Outdoor forecast"
         assert plan["thermal"]["status"] == "Heating shifted"
@@ -660,15 +690,15 @@ async def test_pellet_stove_monitors_multiple_room_sources_without_switch(hass, 
         "pellet_room_thermostats": [THERMOSTAT], "pellet_stock": stock, "pellet_hopper_capacity_kg": 12,
     })
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert RELAY not in entry.options[BINDINGS]
-    assert entry.options[BINDINGS]["thermostat"] == entry.data[BINDINGS]["thermostat"]
+    assert RELAY not in entry.data[BINDINGS]
+    assert entry.data[BINDINGS]["thermostat"] == inputs.bind(THERMOSTAT)
     await hass.async_block_till_done()
     entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_pellet_stove")
     assert hass.states.get(entity_id).state == "Stock unknown"
     hass.states.async_set(stock, "25", {"unit_of_measurement": "%"})
     await hass.async_block_till_done()
     assert hass.states.get(entity_id).attributes["stock_kg"] == 3
-    assert len(hass.states.get(entity_id).attributes["rooms"]) == 3
+    assert len(entry.runtime_data.snapshot_payload()["actual"]["pellet_stove"]["rooms"]) == 3
     device = dr.async_get(hass).async_get_device_by_identifier(
         (DOMAIN, f"{entry.entry_id}_pellet_stove"), entry.entry_id,
     )
@@ -742,6 +772,18 @@ async def test_configured_sources_are_read_only_device_entities(hass, household)
         mirrored_soc = readings[battery_name, "sensor.battery_state_of_charge"]
         assert float(mirrored_soc.state) == 64
         mirrored_entity = registry.async_get(mirrored_soc.entity_id)
+        assert mirrored_entity.translation_key == "input_battery_soc"
+        assert mirrored_entity.original_name == "State of charge"
+        power = entry.data[BATTERIES][0][BINDINGS]["battery_power"]
+        soc = entry.data[BATTERIES][0][BINDINGS]["battery_soc"]
+        assert mirrored_entity.unique_id == (
+            f"{entry.entry_id}_configured_input_battery_{sensor._binding_key(power)}"
+            f"_battery_soc_{sensor._binding_key(soc)}"
+        )
+        room = registry.async_get(readings["Pellet stove", indoor].entity_id)
+        assert room.translation_key == "input_pellet_room_temperatures"
+        assert room.original_name == "Pellet stove room temperature 1"
+        assert registry.async_get(readings["Heat pump", THERMOSTAT].entity_id).original_name == "Heat pump thermostat"
         assert mirrored_entity.entity_id.startswith("sensor.lahems_")
         devices.async_update_device(mirrored_entity.device_id, name_by_user="My EcoFlow")
         registry.async_update_entity(mirrored_entity.entity_id, name="Custom SoC")
@@ -751,7 +793,7 @@ async def test_configured_sources_are_read_only_device_entities(hass, household)
         await hass.async_block_till_done()
         assert hass.states.get(relay_mirror).state == "on"
         bindings = {key: val for key, val in entry.data[BINDINGS].items() if key != RELAY}
-        hass.config_entries.async_update_entry(entry, options={**entry.data, BINDINGS: bindings})
+        hass.config_entries.async_update_entry(entry, data={**entry.data, BINDINGS: bindings})
         assert await hass.config_entries.async_reload(entry.entry_id)
         await hass.async_block_till_done()
         assert registry.async_get(relay_mirror) is None
@@ -804,9 +846,9 @@ async def test_phase_meter_binding_can_be_changed_to_another_provider(hass, hous
             hass.states.async_set(entity_id, state.state, state.attributes)
         result = await finish_meter_review(manager, result, "save")
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options[BINDINGS]["grid_meter"] == grid_binding
-    assert "phase_l1_power" not in entry.options[BINDINGS]
-    assert inputs.snapshot(entry.options)["energy"]["phase_measurements"] == {
+    assert entry.data[BINDINGS]["grid_meter"] == grid_binding
+    assert "phase_l1_power" not in entry.data[BINDINGS]
+    assert inputs.snapshot(entry.data)["energy"]["phase_measurements"] == {
         "l1": {"current_a": None, "net_power_w": -300},
     }
     await hass.async_block_till_done()
@@ -820,6 +862,7 @@ async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass
     primary = inputs.bind(GRID)
     entry = MockConfigEntry(domain=DOMAIN, data={BINDINGS: {"grid_meter": primary}, SETTINGS: {}, BATTERIES: []})
     entry.add_to_hass(hass)
+    saved = deepcopy(dict(entry.data))
     manager = hass.config_entries.options
     with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
         result = await choose(manager, entry, "backup_meter_device")
@@ -835,11 +878,11 @@ async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass
         })
         blocked = await manager.async_configure(result["flow_id"], {"action": "save"})
         assert blocked["type"] == FlowResultType.EXTERNAL_STEP
-        assert not entry.options
+        assert entry.data == saved
         result = await finish_meter_review(manager, result, "save", override=True)
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options[BINDINGS]["grid_meter"] == primary
-    energy = inputs.snapshot(entry.options)["energy"]
+    assert entry.data[BINDINGS]["grid_meter"] == primary
+    energy = inputs.snapshot(entry.data)["energy"]
     assert energy["grid_w"] == 1200
     assert energy["grid_meter_status"]["source"] == "backup"
     await hass.async_block_till_done()
@@ -853,6 +896,9 @@ async def test_backup_meter_keeps_primary_binding_and_normalizes_the_backup(hass
         assert device.name == name
         status_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_p1_status_{source}")
         assert registry.async_get(status_id).device_id == device.id
+        assert hass.states.get(status_id).state == (
+            "source_unavailable" if source == "primary" else "active"
+        )
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
@@ -885,6 +931,7 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
         BINDINGS: {"grid_meter": Inputs(hass).bind(GRID)}, SETTINGS: {}, BATTERIES: [],
     })
     entry.add_to_hass(hass)
+    saved = deepcopy(dict(entry.data))
     manager = hass.config_entries.options
     with patch("custom_components.lahems2.sources.async_get_manager", return_value=SimpleNamespace(data={})):
         result = await choose(manager, entry, "phase_meter_device")
@@ -905,7 +952,7 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
             "phase_meter_max_age_minutes": 1,
         })
         assert result["step_id"] == "meter_review"
-        assert not entry.options
+        assert entry.data == saved
         flow = reviews(hass)[result["flow_id"]]
         assert not flow.meter_review_snapshot()["ready"]
         for key in ("total", "current", "import", "export"):
@@ -920,6 +967,39 @@ async def test_device_meter_suggestions_are_editable_and_check_fresh_reports(has
         assert "phase_l2_power" in fields
         assert not {"phase_l2_import", "phase_l2_export"} & fields
     manager.async_abort(result["flow_id"])
+
+
+def test_all_input_roles_have_mirror_names():
+    path = Path(sensor.__file__).with_name("translations") / "en.json"
+    names = json.loads(path.read_text(encoding="utf-8"))["entity"]["sensor"]
+    for key, role in (sensor.ROLES | BATTERY_ROLES).items():
+        name = names[f"input_{key}"]["name"]
+        assert name and ("{number}" in name) == role.multiple
+
+
+def test_enum_sensor_options_match_translations():
+    path = Path(sensor.__file__).with_name("translations") / "en.json"
+    translations = json.loads(path.read_text(encoding="utf-8"))["entity"]["sensor"]
+    # Home Assistant exposes these cached properties on entity instances.
+    entities = (
+        object.__new__(cls)
+        for cls in vars(sensor).values()
+        if isinstance(cls, type)
+        and cls.__module__ == sensor.__name__
+        and issubclass(cls, sensor.SensorEntity)
+    )
+    translated_states = {
+        key: set(entity["state"])
+        for key, entity in translations.items()
+        if "state" in entity
+    }
+    enum_keys = set()
+    for entity in entities:
+        if entity.device_class == SensorDeviceClass.ENUM:
+            assert set(entity.options) == translated_states[entity.translation_key]
+            enum_keys.add(entity.translation_key)
+    assert enum_keys == translated_states.keys()
+    assert {"data_status", "actual", "p1_status"} <= enum_keys
 
 
 async def test_data_status_and_temperature_fallback(hass, household):
@@ -940,6 +1020,8 @@ async def test_data_status_and_temperature_fallback(hass, household):
 
     hass.states.async_set(backup, "unavailable", {"device_class": "temperature"})
     await hass.async_block_till_done()
+    status_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_data_status")
+    assert hass.states.get(status_id).state == "check_inputs"
     attrs = status(hass, entry)
     assert attrs["roles"]["Backup indoor temperature"]["status"] == "Unavailable"
     assert attrs["roles"]["Import price"]["status"] == "Missing source"
@@ -1016,6 +1098,7 @@ async def test_actual_and_proposed_update_without_device_calls(hass, household):
         registry = er.async_get(hass)
         actual_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_actual")
         proposed_id = registry.async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_proposed")
+        assert hass.states.get(actual_id).state == "monitoring"
         assert hass.states.get(actual_id).attributes["indoor_temperature"] == "19.5"
         assert hass.states.get(proposed_id).state == "Heat pump is the baseline"
 
@@ -1039,7 +1122,7 @@ async def test_actual_and_proposed_update_without_device_calls(hass, household):
 
         hass.states.async_set(indoor, "unavailable", {"device_class": "temperature"})
         await hass.async_block_till_done()
-        assert hass.states.get(actual_id).state == "Indoor temperature unavailable"
+        assert hass.states.get(actual_id).state == "indoor_temperature_unavailable"
         assert hass.states.get(proposed_id).state == "Waiting for comfort inputs"
         assert hass.states.get(RELAY_ENTITY).state == "off"
         call_service.assert_not_called()
@@ -1081,7 +1164,7 @@ async def test_energy_balance_and_external_schedule(hass, household):
     assert attributes["ev_w"] == -1500
     assert attributes["pv_w"] is None
     assert attributes["unallocated_load_w"] == 500
-    assert attributes["external_ev_schedule"] == [
+    assert entry.runtime_data.snapshot_payload()["energy_balance"]["external_ev_schedule"] == [
         {"start": start.isoformat(), "end": end.isoformat(), "power_w": 0},
         {"start": end.isoformat(), "end": (end + quarter).isoformat(), "power_w": -1500},
         {"start": (end + quarter).isoformat(), "end": (end + 2 * quarter).isoformat(), "power_w": 2000},
@@ -1091,7 +1174,7 @@ async def test_energy_balance_and_external_schedule(hass, household):
     await hass.async_block_till_done()
     state = hass.states.get(entity_id)
     assert state.state == "Unavailable"
-    assert state.attributes["external_ev_schedule"] == []
+    assert entry.runtime_data.snapshot_payload()["energy_balance"]["external_ev_schedule"] == []
 
     hass.states.async_set("sensor.ev_plan", "active", {"intervals": [
         {"start": (current_quarter - quarter).isoformat(), "end": current_quarter.isoformat(), "power_w": 1500},
@@ -1099,7 +1182,7 @@ async def test_energy_balance_and_external_schedule(hass, household):
     await hass.async_block_till_done()
     state = hass.states.get(entity_id)
     assert state.state == "Expired"
-    assert state.attributes["external_ev_schedule"] == []
+    assert entry.runtime_data.snapshot_payload()["energy_balance"]["external_ev_schedule"] == []
 
     assert await hass.config_entries.async_unload(entry.entry_id)
     assert not frontend.async_panel_exists(hass, "lahems2-overview")
@@ -1133,9 +1216,9 @@ async def test_forecast_defaults_accept_weather_and_keep_existing_wood_settings(
         "planning_efficiency_percent": 90, "outdoor_temperature_forecast": weather,
     })
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options[BINDINGS]["outdoor_temperature_forecast"]["entity_id"] == weather
-    assert all(entry.options[SETTINGS][key] == value for key, value in wood.items())
-    assert entry.options[SETTINGS][OPERATING_MODE] == LIVE
+    assert entry.data[BINDINGS]["outdoor_temperature_forecast"]["entity_id"] == weather
+    assert all(entry.data[SETTINGS][key] == value for key, value in wood.items())
+    assert entry.data[SETTINGS][OPERATING_MODE] == LIVE
     await hass.async_block_till_done()
     device_registry = dr.async_get(hass)
     identifier = (DOMAIN, f"{entry.entry_id}_wood_stove")
@@ -1143,7 +1226,72 @@ async def test_forecast_defaults_accept_weather_and_keep_existing_wood_settings(
     result = await choose(manager, entry, "wood_stove")
     result = await submit(manager, result, "wood_stove", {})
     assert result["type"] == FlowResultType.CREATE_ENTRY
-    assert entry.options[SETTINGS].keys().isdisjoint(wood)
-    assert entry.options[SETTINGS][OPERATING_MODE] == LIVE
+    assert entry.data[SETTINGS].keys().isdisjoint(wood)
+    assert entry.data[SETTINGS][OPERATING_MODE] == LIVE
     await hass.async_block_till_done()
     assert device_registry.async_get_device_by_identifier(identifier, entry.entry_id) is None
+
+
+@pytest.mark.parametrize(
+    ("bindings", "expected"),
+    [
+        ({}, {"import": None, "export": None}),
+        ({"import_price": "sensor.buy_tariff"}, {"import": "sensor.buy_tariff", "export": None}),
+        (
+            {
+                "import_price": "sensor.buy_tariff",
+                "import_tariff_forecast": "sensor.buy_forecast",
+                "export_price": "sensor.sell_tariff",
+            },
+            {"import": "sensor.buy_forecast", "export": "sensor.sell_tariff"},
+        ),
+    ],
+)
+async def test_energy_balance_exposes_configured_tariff_ids(hass, household, bindings, expected):
+    inputs = Inputs(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        BINDINGS: {role: inputs.bind(entity_id) for role, entity_id in bindings.items()},
+    })
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    entity_id = er.async_get(hass).async_get_entity_id("sensor", DOMAIN, f"{entry.entry_id}_energy_balance")
+    assert hass.states.get(entity_id).attributes["tariff_entity_ids"] == expected
+
+
+@pytest.mark.parametrize("mode", [LIVE, SHADOW])
+async def test_snapshot_repairs(hass, household, mode):
+    """Report and clear problems independently without changing mode."""
+    inputs = Inputs(hass)
+    entry = MockConfigEntry(domain=DOMAIN, data={
+        SETTINGS: {OPERATING_MODE: mode},
+        BINDINGS: {PRIMARY: inputs.bind(UNASSIGNED), "grid_meter": inputs.bind(GRID)},
+    })
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    registry = ir.async_get(hass)
+
+    def issue(key):
+        return registry.async_get_issue(DOMAIN, f"{key}_{entry.entry_id}")
+
+    assert issue("missing_recorder")
+    with patch.object(hass.config, "components", hass.config.components | {"recorder"}):
+        entry.runtime_data._update_repairs(entry.runtime_data.data["snapshot"]["roles"])
+        assert issue("missing_recorder") is None
+
+    with patch("custom_components.lahems2.inputs.utcnow", return_value=datetime.now(UTC) + timedelta(days=1)):
+        entry.runtime_data._refresh()
+        assert bool(issue("stale_live_inputs")) == (mode == LIVE)
+    entry.runtime_data._refresh()
+    assert issue("stale_live_inputs") is None
+
+    hass.states.async_remove(GRID)
+    await hass.async_block_till_done()
+    assert issue("removed_entities").translation_placeholders == {"entities": GRID}
+    hass.states.async_set(GRID, "240", {"device_class": "power", "unit_of_measurement": "W"})
+    await hass.async_block_till_done()
+    assert issue("removed_entities") is None
+    assert entry.data[SETTINGS][OPERATING_MODE] == mode
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    assert issue("missing_recorder") is None

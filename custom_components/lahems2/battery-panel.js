@@ -1,23 +1,8 @@
-const PALETTE = ["#218c82", "#9d5bd0", "#ca692b", "#3974cc", "#c34679"];
+const PALETTE = [
+  "var(--battery-1)", "var(--battery-2)", "var(--battery-3)", "var(--battery-4)", "var(--battery-5)",
+];
 const HOUR = 3600000;
 const QUARTER = HOUR / 4;
-const FLEET_CHOICES = [["trading", "Trading"], ["zero_grid", "NoM"], ["pause", "Pause"],
-  ["max_buy", "Max charge"], ["max_sell", "Max discharge"]];
-const ECO_MODE = "input_select.ecoflow_stream_mode";
-const ECO_FORECAST = "input_text.ecoflow_stream_profit_forecast";
-const ECO_AUTOMATION = "automation.ecoflow_stream_apply_selected_mode";
-const ECO_SOC = "sensor.ecoflow_stream_system_s2_system_soc";
-const ECO_POWER = "sensor.ecoflow_stream_system_s2_system_battery_power";
-const ECO_STATUS = "sensor.ecoflow_stream_system_ecoflow_stream_status";
-const PRICES = "sensor.consumption_prices";
-const SELL_PRICES = "sensor.production_prices";
-const ECO_DETAILS = [
-  ["Mode after restart", "input_select.ecoflow_stream_mode_after_restart"],
-  ["EcoFlow meter", "sensor.ecoflow_stream_system_s2_system_grid_power"],
-  ["Grid-port target", "number.ecoflow_stream_system_s3_grid_port_target_power"],
-  ["Minimum SoC", "number.ecoflow_stream_system_s3_soc_lower_limit"],
-  ["Maximum SoC", "number.ecoflow_stream_system_s3_soc_upper_limit"],
-];
 const SVG = "http://www.w3.org/2000/svg";
 
 function element(tag, text, className) {
@@ -41,25 +26,6 @@ function numeric(value) {
 function soc(value) {
   const percent = numeric(value);
   return percent != null && percent >= 0 && percent <= 100 ? percent : null;
-}
-
-function currentPrice(state) {
-  const quarter = Math.floor(Date.now() / QUARTER) * QUARTER;
-  const attributes = state?.attributes;
-  if (!(Date.parse(attributes?.end_of_fixed_prices_dt) >= quarter + QUARTER)) return null;
-  return numeric(attributes.records?.find(row => Date.parse(row.time) === quarter)?.price);
-}
-
-function ecoForecast(states, now) {
-  if (states[ECO_MODE]?.state !== "Maximise profit" || states[ECO_AUTOMATION]?.state !== "on") return [];
-  const encoded = /^soc:(\d+):((?:[0-9a-z]{2}){2,78})$/.exec(states[ECO_FORECAST]?.state ?? "");
-  if (!encoded) return [];
-  const published = Number(encoded[1]) * 1000;
-  if (now - published > 180000 || published > now + 60000) return [];
-  const firstEnd = (Math.floor(published / QUARTER) + 1) * QUARTER;
-  const levels = encoded[2].match(/../g).map(level => parseInt(level, 36) / 10);
-  return levels.some(level => level > 100) ? [] :
-    levels.map((level, index) => [index ? firstEnd + (index - 1) * QUARTER : published, level]);
 }
 
 function line(points, stepped) {
@@ -110,14 +76,32 @@ function outlookRows(devices, intervals, sources, strategy, tolerance) {
   }).filter(row => Number.isFinite(row.start) && row.end > row.start).sort((a, b) => a.start - b.start);
 }
 
-function pricePoints(state, intervals, field, start, end) {
+function pricePoints(state, intervals, field, start, end, now) {
   const prices = new Map();
   const tariff = state?.attributes;
-  const fixedEnd = Date.parse(tariff?.end_of_fixed_prices_dt);
-  for (const record of tariff?.records ?? []) {
-    const time = Date.parse(record.time);
-    const value = numeric(record.price);
-    if (value != null && time % QUARTER === 0 && time + QUARTER <= fixedEnd) prices.set(time, value);
+  if (state && !["unknown", "unavailable"].includes(state.state)) {
+    const quarter = Math.floor(now / QUARTER) * QUARTER;
+    const unit = tariff.unit_of_measurement ?? "";
+    const scale = /^(ct|c|¢)\/kWh$/i.test(unit) ? 1 : 100;
+    const current = numeric(state.state);
+    if (unit.endsWith("/kWh") && current != null) prices.set(quarter, current * scale);
+    if (Array.isArray(tariff.intervals)) {
+      for (const slot of tariff.intervals) {
+        const time = Date.parse(slot?.start);
+        const value = numeric(slot?.price_per_kwh);
+        if (time % QUARTER === 0 && Date.parse(slot?.end) === time + QUARTER && value != null) {
+          prices.set(time, value * scale);
+        }
+      }
+    }
+    const fixedEnd = Date.parse(tariff.end_of_fixed_prices_dt);
+    if (Array.isArray(tariff.records)) {
+      for (const record of tariff.records) {
+        const time = Date.parse(record?.time);
+        const value = numeric(record?.price);
+        if (time % QUARTER === 0 && time + QUARTER <= fixedEnd && value != null) prices.set(time, value);
+      }
+    }
   }
   for (const slot of intervals) {
     const value = numeric(slot[field]);
@@ -146,7 +130,20 @@ class Lahems2BatteryPanel extends HTMLElement {
     const styles = element("style", `
       :host {
         display: block; height: 100%; overflow: auto;
-        color: var(--primary-text-color, #17252d); background: var(--primary-background-color, #f3f6f7);
+        color: var(--primary-text-color, #17252d); background: var(--panel-background);
+        --panel-background: var(--primary-background-color, #f3f6f7);
+        --charge: var(--energy-battery-in-color, #00897b);
+        --discharge: var(--energy-battery-out-color, #d4622f);
+        --buy: var(--energy-grid-import-color, #466bc7);
+        --sell: var(--energy-grid-export-color, #2b9689);
+        --max-buy: color-mix(in srgb, var(--buy) 70%, black);
+        --max-sell: color-mix(in srgb, var(--sell) 70%, black);
+        --mixed: color-mix(in srgb, var(--buy), var(--sell));
+        --battery-1: var(--charge);
+        --battery-2: var(--energy-ev-color, #8268c8);
+        --battery-3: var(--discharge);
+        --battery-4: var(--energy-house-color, #6b7b99);
+        --battery-5: var(--energy-solar-color, #d7a72b);
         --surface: var(--card-background-color, white);
         --line: var(--divider-color, #dde5e8);
         --muted: var(--secondary-text-color, #53676f);
@@ -167,6 +164,7 @@ class Lahems2BatteryPanel extends HTMLElement {
       h1, h2, p { margin: 0; }
       h2 { font-size: 20px; letter-spacing: -.025em; }
       .muted, small { color: var(--muted); line-height: 1.5; }
+      .lines { white-space: pre-line; }
       .tabs, .group, .chart-header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
       .tabs { margin-bottom: 12px; }
       button {
@@ -211,11 +209,11 @@ class Lahems2BatteryPanel extends HTMLElement {
       .power-chart .partial { opacity: .5; stroke-dasharray: 2 2; }
       .mode-idle { --ink: var(--muted); }
       .mode-nom { --ink: var(--accent); }
-      .mode-buy { --ink: #3974cc; }
-      .mode-max-buy { --ink: #153f85; }
-      .mode-sell { --ink: #ca692b; }
-      .mode-max-sell { --ink: #973a13; }
-      .mode-mixed { --ink: #9d5bd0; }
+      .mode-buy { --ink: var(--buy); }
+      .mode-max-buy { --ink: var(--max-buy); }
+      .mode-sell { --ink: var(--sell); }
+      .mode-max-sell { --ink: var(--max-sell); }
+      .mode-mixed { --ink: var(--mixed); }
       .mode-unknown { --ink: var(--line); }
       .power-chart .mode-band { fill: var(--ink); }
       .legend, .reading-values { display: flex; gap: 8px 16px; flex-wrap: wrap; }
@@ -233,13 +231,10 @@ class Lahems2BatteryPanel extends HTMLElement {
       .details-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,390px),1fr)); gap: 12px; }
       .details-grid section { align-self: start; }
       .details-grid h2 { margin-bottom: 10px; }
-      .controls .group { margin-bottom: 8px; }
       .control-notes { margin-top: 8px; font-size: 12px; }
-      .settings-list { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; }
       summary { cursor: pointer; font-weight: 550; }
-      .settings-list .group { margin-top: 10px; }
       .phase-cards { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin: 12px 0; }
-      .phase { background: var(--primary-background-color, #f3f6f7); border-radius: 9px; padding: 9px; }
+      .phase { background: var(--panel-background); border-radius: 9px; padding: 9px; }
       .phase b, .phase span { display: block; font-size: 12px; overflow-wrap: anywhere; }
       .phase p { font-size: 14px; font-weight: 650; margin: 3px 0; }
       .coordination-page { display: grid; gap: 14px; }
@@ -261,41 +256,47 @@ class Lahems2BatteryPanel extends HTMLElement {
         .charge span { text-align: left; }
       }
     `);
+    this.labels = [];
+    const bind = (node, text, attribute) => {
+      this.labels.push(() => {
+        if (attribute) node.setAttribute(attribute, text());
+        else node.textContent = text();
+      });
+      return node;
+    };
     this.menu = element("ha-menu-button");
     const header = element("header");
-    const overview = element("a", "LAHEMS2 overview");
+    const overview = bind(element("a"), () => this.t("lahems2_overview", "LAHEMS2 overview"));
     overview.href = "/lahems2-overview";
-    header.append(this.menu, element("strong", "Home batteries"), overview);
+    header.append(this.menu, bind(element("strong"), () => this.t("home_batteries", "Home batteries")), overview);
     const main = element("main");
     const navigation = element("div", null, "tabs");
     navigation.setAttribute("role", "group");
-    navigation.setAttribute("aria-label", "Home batteries view");
+    bind(navigation, () => this.t("home_batteries_view", "Home batteries view"), "aria-label");
     this.overviewPage = element("div");
     this.coordinationPage = element("div", null, "coordination-page");
     this.coordinationPage.hidden = true;
     this.coordinationStrategy = "trading";
     const show = coordination => {
-      this.overviewPage.hidden = coordination;
-      this.coordinationPage.hidden = !coordination;
+      this.showCoordination = coordination;
       overviewTab.setAttribute("aria-pressed", String(!coordination));
       coordinationTab.setAttribute("aria-pressed", String(coordination));
       if (this._hass) this.render();
     };
-    const overviewTab = this.button("Overview", true, () => show(false));
-    const coordinationTab = this.button("Coordination", false, () => show(true));
+    const overviewTab = bind(this.button("", true, () => show(false)), () => this.t("overview", "Overview"));
+    const coordinationTab = bind(this.button("", false, () => show(true)), () => this.t("coordination", "Coordination"));
     navigation.append(overviewTab, coordinationTab);
     this.tabs = element("div", null, "group");
-    this.tabs.setAttribute("aria-label", "Batteries");
+    bind(this.tabs, () => this.t("batteries", "Batteries"), "aria-label");
     this.tabs.setAttribute("role", "group");
     this.tabs.className = "tabs";
     this.metrics = element("div", null, "metrics");
     this.phaseMeters = element("section");
-    this.controls = element("section", null, "controls");
     this.chart = element("section", null, "chart-card");
     this.chartHeader = element("div");
     this.chartPlot = element("div");
     this.timeline = element("div", null, "timeline");
-    const timeLabel = element("label", "Inspect time");
+    const timeLabel = bind(element("label"), () => this.t("inspect_time", "Inspect time"));
     timeLabel.htmlFor = "battery-time";
     this.timeInput = element("input");
     Object.assign(this.timeInput, {type: "range", id: timeLabel.htmlFor, min: 0, max: 96, step: 1, value: 20});
@@ -304,21 +305,25 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.timeOutput.setAttribute("for", timeLabel.htmlFor);
     this.timeline.append(timeLabel, this.timeInput, this.timeOutput);
     this.readingValues = element("div", null, "reading-values");
-    this.planNote = element("p", null, "muted plan-note");
+    this.planNote = element("p", null, "muted plan-note lines");
     this.chart.append(this.chartHeader, this.chartPlot, this.timeline, this.readingValues, this.planNote);
     this.details = element("div", null, "details-grid");
-    this.details.append(this.controls, this.phaseMeters);
+    this.details.append(this.phaseMeters);
     this.overviewPage.append(this.tabs, this.metrics, this.chart, this.details);
     main.append(navigation, this.overviewPage, this.coordinationPage);
     this.header = header;
     this.navigation = navigation;
     this.empty = element("section", null, "muted");
     this.empty.hidden = true;
+    const configure = bind(element("a"), () => this.t("configure_lahems2", "Configure LAHEMS2"));
+    configure.href = "/config/integrations/integration/lahems2";
+    this.empty.append(bind(element("p"), () => this.t("no_home_batteries_configured", "No home batteries configured.")), configure);
     main.append(this.empty);
     this.shadowRoot.append(styles, header, main);
   }
 
   connectedCallback() {
+    this.subscribeSnapshot();
     this.resize = new ResizeObserver(([entry]) => {
       const width = Math.round(entry.contentRect.width);
       if (width > 0 && width !== this.chartWidth) {
@@ -331,14 +336,15 @@ class Lahems2BatteryPanel extends HTMLElement {
 
   disconnectedCallback() {
     this.resize?.disconnect();
+    this.unsubscribeSnapshot();
   }
 
   set narrow(value) { this.menu.narrow = value; }
 
   setConfig(config) {
-    const section = config.section ?? "outlook";
-    if (!["outlook", "coordination", "grid", "ecoflow"].includes(section)) {
-      throw new Error("Choose outlook, coordination, grid or ecoflow.");
+    const section = config.section?.toUpperCase() === "ECOFLOW" ? "outlook" : config.section ?? "outlook";
+    if (!["outlook", "coordination", "grid"].includes(section)) {
+      throw new Error(this.t("choose_outlook_coordination_or_grid", "Choose outlook, coordination or grid."));
     }
     this.dashboardSection = section;
     this.configuredBalance = config.entity;
@@ -349,8 +355,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.setAttribute("embedded", "");
     this.header.hidden = true;
     this.navigation.hidden = true;
-    this.overviewPage.hidden = section === "coordination";
-    this.coordinationPage.hidden = section !== "coordination";
+    this.showCoordination = section === "coordination";
     this.chart.hidden = section === "grid";
     this.metrics.hidden = section === "grid";
     this.details.hidden = section === "outlook";
@@ -359,24 +364,80 @@ class Lahems2BatteryPanel extends HTMLElement {
 
   static getStubConfig() { return {section: "outlook"}; }
 
+  subscribeSnapshot() {
+    const connection = this._hass?.connection;
+    if (!this.isConnected || !connection || this.snapshotConnection === connection) return;
+    this.unsubscribeSnapshot();
+    this.snapshotConnection = connection;
+    const subscription = {};
+    this.snapshotSubscription = subscription;
+    connection.subscribeMessage(snapshot => {
+      if (this.snapshotSubscription !== subscription) return;
+      this.snapshot = snapshot;
+      this.hass = this._hass;
+    }, {type: "lahems2/subscribe_snapshot"}).then(unsubscribe => {
+      if (this.snapshotSubscription === subscription) subscription.unsubscribe = unsubscribe;
+      else return unsubscribe();
+    }).catch(error => {
+      if (this.snapshotSubscription === subscription) this.unsubscribeSnapshot();
+      console.warn("LAHEMS2 snapshot subscription", error);
+    });
+  }
+
+  unsubscribeSnapshot() {
+    const unsubscribe = this.snapshotSubscription?.unsubscribe;
+    this.snapshotSubscription = undefined;
+    this.snapshotConnection = undefined;
+    this.snapshot = undefined;
+    unsubscribe?.().catch(() => {});
+  }
+
+  t(key, fallback, values = {}) {
+    const id = "component.lahems2.common.panel_" + key;
+    const localized = this._hass?.localize?.(id, values);
+    if (localized && localized !== id) return localized;
+    const message = this.resources?.[id] ?? fallback;
+    return message.replace(/\{(\w+)\}/g, (_, name) => values[name]);
+  }
+
+  // Custom panels may not have the integration's common strings in hass.localize.
+  async loadLabels(hass, language) {
+    this.language = language;
+    this.resources = undefined;
+    this.labels.forEach(update => update());
+    if (!hass.callWS) return;
+    try {
+      const {resources} = await hass.callWS({
+        type: "frontend/get_translations", integration: ["lahems2"], category: "common", language,
+      });
+      if (language !== this.language) return;
+      this.resources = resources;
+    } catch (error) {
+      console.warn("LAHEMS2 translations", error);
+      return;
+    }
+    this.labels.forEach(update => update());
+    this.render();
+  }
+
   set hass(hass) {
     this._hass = hass;
+    const language = hass.locale?.language ?? hass.language ?? "en";
+    if (language !== this.language) this.loadLabels(hass, language);
+    this.subscribeSnapshot();
     this.menu.hass = hass;
     const balance = this.configuredBalance ? hass.states[this.configuredBalance] :
       hass.states[this.balanceId] ??
       Object.values(hass.states).find(entity => entity.attributes.lahems2_view === "energy_balance");
     this.balanceId = balance?.entity_id;
-    const watched = [balance, hass.user?.is_admin, ...[ECO_MODE, ECO_AUTOMATION, ECO_FORECAST, ECO_SOC, ECO_POWER, ECO_STATUS, PRICES,
-      SELL_PRICES, ...ECO_DETAILS.map(([, id]) => id)]
-      .map(id => hass.states[id])];
+    const tariffIds = balance?.attributes.tariff_entity_ids ?? {};
+    const watched = [language, hass.config.currency, balance, this.snapshot, hass.user?.is_admin, hass.states[tariffIds.import], hass.states[tariffIds.export]];
     if (watched.some((state, index) => state !== this.watched?.[index]) || !this.watched) {
       this.watched = watched;
       this.render();
     }
-    const ids = [...new Set([
-      ...(balance?.attributes.batteries ?? []).map(battery => battery.soc_entity_id),
-      hass.states[ECO_MODE] && hass.states[ECO_SOC] ? ECO_SOC : null,
-    ].filter(Boolean))];
+    const ids = [...new Set((this.snapshot?.energy_balance?.batteries ?? balance?.attributes.batteries ?? [])
+      .map(battery => battery.soc_entity_id).filter(Boolean))];
     if ((this.chart.hidden || this.overviewPage.hidden) && this.dashboardSection) return;
     if (ids.length && this.isConnected && !this.loading &&
       (ids.join() !== this.historyIds || Date.now() - this.historyAt > 180000)) this.loadHistory(ids);
@@ -415,41 +476,24 @@ class Lahems2BatteryPanel extends HTMLElement {
   render() {
     const hass = this._hass;
     const states = hass.states;
-    const data = states[this.balanceId]?.attributes ?? {};
+    const data = {...states[this.balanceId]?.attributes, ...this.snapshot?.energy_balance};
     this.fleetActive = Date.parse(data.fleet_active_until) > Date.now();
     const devices = (data.batteries ?? []).map((battery, index) => {
       const id = battery.soc_entity_id;
       const device = hass.devices?.[hass.entities?.[id]?.device_id];
-      const eco = [id, battery.power_entity_id, battery.controller, battery.name, device?.manufacturer]
-        .some(value => /ecoflow/i.test(value ?? ""));
       const control = data.battery_controls?.[index];
-      return {...battery, index, eco, control, name: battery.name ?? device?.name_by_user ?? device?.name ??
-        (eco ? "EcoFlow" : battery.controller || `Battery ${index + 1}`), color: PALETTE[index % PALETTE.length]};
+      return {...battery, index, control, name: battery.name ?? device?.name_by_user ?? device?.name ??
+        (battery.controller || this.t("battery_number", "Battery {number}", {number: index + 1})), color: PALETTE[index % PALETTE.length]};
     });
-    if (states[ECO_MODE] && states[ECO_SOC] && !devices.some(device => device.eco)) {
-      devices.push({
-        index: "ecoflow", eco: true, name: "EcoFlow", color: PALETTE[devices.length % PALETTE.length],
-        soc_entity_id: ECO_SOC, soc_percent: soc(states[ECO_SOC].state),
-        own_power: numeric(states[ECO_POWER]?.state), own_status: states[ECO_STATUS]?.state,
-      });
-    }
-    const fleet = devices.slice();
-    if (this.dashboardSection === "ecoflow") {
-      const ecoDevices = devices.filter(device => device.eco);
-      this.empty.hidden = ecoDevices.length > 0;
-      this.overviewPage.hidden = !this.empty.hidden;
-      if (!this.empty.hidden) {
-        this.empty.textContent = "No EcoFlow battery found. Add it under Configure LAHEMS2 → Home batteries.";
-        return;
-      }
-      devices.splice(0, devices.length, ...ecoDevices);
-    } else {
-      this.empty.hidden = true;
-    }
+    this.empty.hidden = devices.length > 0 || this.dashboardSection === "grid";
+    this.navigation.hidden = Boolean(this.dashboardSection) || !this.empty.hidden;
+    this.overviewPage.hidden = !this.empty.hidden || this.showCoordination;
+    this.coordinationPage.hidden = !this.empty.hidden || !this.showCoordination;
+    if (!this.empty.hidden) return;
     if (this.scope !== "all" && !devices.some(device => device.index === this.scope)) this.scope = "all";
     const visible = devices.filter(device => this.scope === "all" || device.index === this.scope);
     this.tabs.hidden = devices.length < 2 || this.dashboardSection === "grid";
-    this.tabs.replaceChildren(...[["all", "All batteries"], ...devices.map(device => [device.index, device.name])]
+    this.tabs.replaceChildren(...[["all", this.t("all_batteries", "All batteries")], ...devices.map(device => [device.index, device.name])]
       .map(([id, label]) => this.button(label, id === this.scope, () => {
         this.scope = id;
         this.render();
@@ -468,10 +512,8 @@ class Lahems2BatteryPanel extends HTMLElement {
       const power = numeric(device.power_w);
       const level = soc(device.soc_percent);
       const reserve = soc(device.reserve_percent);
-      const flow = device.own_power != null
-        ? [device.own_status, `${format.format(device.own_power)} W`].filter(Boolean).join(" · ")
-        : power == null ? "Power unavailable"
-        : `${power > 30 ? "↓ Charging" : power < -30 ? "↑ Discharging" : "Idle"} · ${format.format(Math.abs(power))} W`;
+      const flow = power == null ? this.t("power_unavailable", "Power unavailable")
+        : `${power > 30 ? this.t("charging_down", "↓ Charging") : power < -30 ? this.t("discharging_up", "↑ Discharging") : this.t("idle", "Idle")} ${format.format(Math.abs(power))} W`;
       const charge = element("div", null, "charge");
       charge.append(element("b", level == null ? "—" : `${format.format(level)}%`), element("span", flow));
       card.append(element("span", device.name, "battery-name"), charge);
@@ -489,45 +531,62 @@ class Lahems2BatteryPanel extends HTMLElement {
         card.append(gauge);
       }
       if (reserve != null || level == null) {
-        card.append(element("small", level == null ? "Charge level unavailable" : `Reserve ${format.format(reserve)}%`, "reserve"));
+        card.append(element("small", level == null ? this.t("charge_level_unavailable", "Charge level unavailable") : this.t("reserve", "Reserve {reserve}%", {reserve: format.format(reserve)}), "reserve"));
       }
       if (data.live_mode && device.control?.configured && this.dashboardSection !== "grid") {
         card.append(this.renderManualControls(device));
       }
       return card;
     }));
-    if (!this.dashboardSection || this.dashboardSection === "ecoflow") {
-      this.renderEcoFlowDetails(states, this.scope === "all" || visible.some(device => device.eco), format);
-    } else {
-      this.controls.hidden = true;
-    }
     if (!this.dashboardSection || this.dashboardSection === "grid") {
       this.renderGrid(data, hass, locale, format);
     } else {
       this.phaseMeters.hidden = true;
     }
-    if (!this.chart.hidden) this.renderChart(visible, fleet, data, states, Date.now(), clock, format);
+    if (!this.chart.hidden) this.renderChart(visible, devices, data, states, Date.now(), clock, format);
+  }
+
+  // Localize known messages when displayed so language changes also update pending requests.
+  requestLabel(message) {
+    switch (message) {
+      case "Sending mode request…":
+        return this.t("sending_mode", message);
+      case "Mode requested through the Home Assistant helper.":
+        return this.t("mode_helper", message);
+      case "Mode requested. Waiting for the controller to report it.":
+        return this.t("mode_wait", message);
+      case "Mode request failed.":
+        return this.t("mode_failed", message);
+      case "Submitting the reviewed quarter…":
+        return this.t("fleet_pending", message);
+      case "Fleet controller accepted the request. Check measured power after the quarter starts.":
+        return this.t("fleet_accepted", message);
+      case "Fleet controller response is unconfirmed.":
+        return this.t("fleet_unconfirmed", message);
+    }
+    const report = /^Controller reports (.+)\.$/.exec(message);
+    return report ? this.t("mode_report", "Controller reports {option}.", {option: report[1]}) : message;
   }
 
   renderManualControls(device) {
     const control = device.control;
     const wrapper = element("div", null, "manual-control");
-    const reported = control.reported_option ? `Controller option: ${control.reported_option}` : null;
-    wrapper.append(element("p", [reported, control.reason].filter(Boolean).join(" · ") || "Manual control", "muted"));
+    const reported = control.reported_option ? this.t("controller_option", "Controller option: {option}", {option: control.reported_option}) : null;
+    wrapper.append(element("p", [reported, control.reason].filter(Boolean).join("\n") || this.t("manual_control", "Manual control"), "muted lines"));
     const group = element("div", null, "group");
     group.setAttribute("role", "group");
-    group.setAttribute("aria-label", `Manual modes for ${device.name}`);
+    group.setAttribute("aria-label", this.t("manual_modes_for", "Manual modes for {name}", {name: device.name}));
     const request = this.modeRequests.get(control.id);
     for (const [mode, spec] of Object.entries(control.modes)) {
-      const button = this.button(spec.label, control.current === mode, () => this.requestMode(control.id, mode));
+      const button = this.button(this.modeLabel(spec.label), control.current === mode, () => this.requestMode(control.id, mode));
       button.dataset.mode = mode;
       button.disabled = this.fleetActive || !this._hass.user?.is_admin || Boolean(spec.reason) || Boolean(request?.pending);
-      button.title = spec.reason || (!this._hass.user?.is_admin ? "Administrator access required" : spec.option);
+      button.title = spec.reason || (!this._hass.user?.is_admin ? this.t("administrator_access_required", "Administrator access required") : spec.option);
       group.append(button);
     }
     if (group.childElementCount) wrapper.append(group);
     if (request) {
-      const result = element("p", request.message, "muted control-notes");
+      const result = element("p", this.requestLabel(request.message), "muted control-notes");
       result.setAttribute("role", "status");
       wrapper.append(result);
     }
@@ -555,83 +614,51 @@ class Lahems2BatteryPanel extends HTMLElement {
     this.phaseMeters.hidden = !Object.keys(phases).length && !meter && data.grid_w == null;
     if (!this.phaseMeters.hidden) {
       const live = element("div", null, "phase-cards");
-      const measurementLabels = {power: "Net power", import: "Import power", export: "Export power", current: "Current"};
+      const measurementLabels = {power: this.t("net_power", "Net power"), import: this.t("import_power", "Import power"), export: this.t("export_power", "Export power"), current: this.t("current", "Current")};
       for (const phase of ["l1", "l2", "l3"]) {
         const values = phases[phase];
         const card = element("div", null, "phase");
         const power = values?.net_power_w;
-        const direction = power === 0 ? "Balanced" : power < 0 ? "Export" : "Import";
+        const direction = power === 0 ? this.t("balanced", "Balanced") : power < 0 ? this.t("export", "Export") : this.t("import", "Import");
         const current = values?.current_a;
         const diagnostics = data.phase_diagnostics?.[phase] ?? [];
         const summary = [power == null ? null : direction, current == null ? null : `${format.format(current)} A`]
-          .filter(Boolean).join(" · ");
+          .filter(Boolean).join("\n");
         card.append(element("b", phase.toUpperCase()),
           element("p", power == null ? "—" : `${format.format(Math.abs(power))} W`));
         if (summary || !diagnostics.length) {
-          card.append(element("span", summary || "Unavailable", "muted"));
+          card.append(element("span", summary || this.t("unavailable", "Unavailable"), "muted lines"));
         }
         for (const detail of diagnostics) {
-          const age = detail.age_seconds == null ? (detail.entity_id ? "No report time" : null) :
-            detail.age_seconds < 60 ? `${format.format(detail.age_seconds)} s ago` :
-              `${format.format(Math.floor(detail.age_seconds / 60))} min ago`;
+          const age = detail.age_seconds == null ? (detail.entity_id ? this.t("no_report_time", "No report time") : null) :
+            detail.age_seconds < 60 ? this.t("s_ago", "{seconds} s ago", {seconds: format.format(detail.age_seconds)}) :
+              this.t("min_ago", "{minutes} min ago", {minutes: format.format(Math.floor(detail.age_seconds / 60))});
           const row = element("div", [
-            measurementLabels[detail.kind], detail.status, age,
-          ].filter(Boolean).join(" · "), "muted");
+            measurementLabels[detail.kind] ? `${measurementLabels[detail.kind]}: ${detail.status}` : detail.status, age,
+          ].filter(Boolean).join("\n"), "muted lines");
           if (detail.entity_id) row.title = detail.entity_id;
           card.append(row);
         }
         live.append(card);
       }
-      this.phaseMeters.replaceChildren(element("h2", "Live grid"), live);
+      this.phaseMeters.replaceChildren(element("h2", this.t("live_grid", "Live grid")), live);
       const total = data.grid_w == null ? "" :
-        `${format.format(Math.abs(data.grid_w))} W ${data.grid_w === 0 ? "" : data.grid_w < 0 ? "export" : "import"}`.trim();
+        `${format.format(Math.abs(data.grid_w))} W ${data.grid_w === 0 ? "" : data.grid_w < 0 ? this.t("export_direction", "export") : this.t("import_direction", "import")}`.trim();
       if (!meter && total) this.phaseMeters.insertBefore(element("p", total, "muted"), live);
       if (meter) {
-        const source = {primary: "Primary P1", backup: "Backup P1"}[meter.source] ?? "Meter unavailable";
+        const source = {primary: this.t("primary_p1", "Primary P1"), backup: this.t("backup_p1", "Backup P1")}[meter.source] ?? this.t("meter_unavailable", "Meter unavailable");
         const meterClock = new Intl.DateTimeFormat(locale, {
           hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: hass.config.time_zone,
         });
-        const reported = meter.last_reported ? `Reported at ${meterClock.format(new Date(meter.last_reported))}` : "";
+        const reported = meter.last_reported ? this.t("reported_at", "Reported at {time}", {time: meterClock.format(new Date(meter.last_reported))}) : "";
         const meterName = hass.states[meter.entity_id]?.attributes?.friendly_name ?? meter.entity_id;
-        this.phaseMeters.insertBefore(element("p", [source, total].filter(Boolean).join(" · "), "muted"), live);
+        this.phaseMeters.insertBefore(element("p", [source, total].filter(Boolean).join(": "), "muted"), live);
         const notes = [
-          meterName, meter.quality === "total_only" ? "Incomplete phase data" : "",
-          meter.primary_recovering ? "Waiting for stable primary reports" : "", reported,
+          meterName, meter.quality === "total_only" ? this.t("incomplete_phase_data", "Incomplete phase data") : "",
+          meter.primary_recovering ? this.t("waiting_for_stable_primary_reports", "Waiting for stable primary reports") : "", reported,
         ];
-        if (notes.some(Boolean)) this.phaseMeters.append(element("p", notes.filter(Boolean).join(" · "), "muted control-notes"));
+        if (notes.some(Boolean)) this.phaseMeters.append(element("p", notes.filter(Boolean).join("\n"), "muted control-notes lines"));
       }
-    }
-  }
-
-  renderEcoFlowDetails(states, show, format) {
-    const state = states[ECO_MODE];
-    this.controls.hidden = !show || !state?.attributes.options?.length;
-    if (this.controls.hidden) return;
-    const fields = element("div", null, "group");
-    for (const [label, entityId] of ECO_DETAILS) {
-      const current = states[entityId];
-      if (!current) continue;
-      const value = numeric(current.state);
-      const display = value == null ? current.state :
-        `${format.format(value)} ${current.attributes.unit_of_measurement ?? ""}`.trim();
-      const field = element("button", `${label} · ${display}`);
-      field.type = "button";
-      field.onclick = () => this.dispatchEvent(new CustomEvent("hass-more-info",
-        {detail: {entityId}, bubbles: true, composed: true}));
-      fields.append(field);
-    }
-    const prices = [[PRICES, "Buy"], [SELL_PRICES, "Sell"]].flatMap(([id, name]) => {
-      const value = currentPrice(states[id]);
-      return value == null ? [] : [`${name} ${format.format(value)} ct/kWh`];
-    });
-    this.controls.replaceChildren(element("h2", "EcoFlow"), element("p", state.state, "muted"));
-    if (prices.length) this.controls.append(element("p", prices.join(" · "), "muted control-notes"));
-    if (fields.childElementCount) {
-      const settings = element("details", null, "settings-list");
-      settings.open = this.controlsSettingsOpen;
-      settings.addEventListener("toggle", () => {this.controlsSettingsOpen = settings.open;});
-      settings.append(element("summary", "EcoFlow settings"), fields);
-      this.controls.append(settings);
     }
   }
 
@@ -657,10 +684,11 @@ class Lahems2BatteryPanel extends HTMLElement {
       return wrapper;
     };
     const dispatch = element("section");
-    dispatch.append(element("h2", "Joint battery plan"),
-      element("p", "Next full quarter · Positive power charges the battery.", "muted"));
+    dispatch.append(element("h2", this.t("joint_battery_plan", "Joint battery plan")),
+      element("p", this.t("next_full_quarter_positive_power_charges", "Next full quarter\nPositive power charges the battery."), "muted lines"));
     const choices = element("div", null, "group");
-    for (const [id, label] of FLEET_CHOICES) {
+    for (const [id, label] of [["trading", this.t("trading", "Trading")], ["zero_grid", this.t("nom", "NoM")], ["pause", this.t("pause", "Pause")],
+        ["max_buy", this.t("max_charge", "Max charge")], ["max_sell", this.t("max_discharge", "Max discharge")]]) {
       choices.append(this.button(label, this.coordinationStrategy === id, () => {
         this.coordinationStrategy = id;
         this.render();
@@ -669,57 +697,57 @@ class Lahems2BatteryPanel extends HTMLElement {
     }
     dispatch.append(choices);
     if (this._hass.user?.is_admin) {
-      const test = element("a", "Open Fleet test");
+      const test = element("a", this.t("open_fleet_test", "Open Fleet test"));
       test.href = "/lahems2-fleet-test";
       choices.append(test);
     }
     const plan = data.battery_coordination?.[this.coordinationStrategy];
-    dispatch.append(element("p", plan?.status ?? "Waiting for plan", "coordination-status"),
-      element("p", plan?.reason ?? "Configure batteries and forecasts in LAHEMS2.", "muted"));
+    dispatch.append(element("p", plan?.status ?? this.t("waiting_for_plan", "Waiting for plan"), "coordination-status"),
+      element("p", plan?.reason ?? this.t("configure_batteries_and_forecasts_in_lahems2", "Configure batteries and forecasts in LAHEMS2."), "muted"));
     if (plan?.batteries?.length) {
-      dispatch.append(element("p", `${at(plan.start)} → ${at(plan.end)} · Planned EV power ${watts(plan.ev_w)}`, "muted"),
-        table(["Battery", "Measured", "Proposed"], plan.batteries.map(row =>
+      dispatch.append(element("p", this.t("planned_ev_power", "{start} → {end}\nPlanned EV power: {power}", {start: at(plan.start), end: at(plan.end), power: watts(plan.ev_w)}), "muted lines"),
+        table([this.t("battery", "Battery"), this.t("measured", "Measured"), this.t("proposed", "Proposed")], plan.batteries.map(row =>
           [row.name, watts(row.measured_w), watts(row.target_w)])),
-        table(["Grid", "L1", "L2", "L3"], [[watts(plan.grid_w), ...["l1", "l2", "l3"].map(phase => watts(plan.phase_w[phase]))]]));
+        table([this.t("grid", "Grid"), "L1", "L2", "L3"], [[watts(plan.grid_w), ...["l1", "l2", "l3"].map(phase => watts(plan.phase_w[phase]))]]));
     }
     const offer = data.fleet_offers?.[this.coordinationStrategy];
     if (offer?.reason) dispatch.append(element("p", offer.reason, "muted"));
     if (offer?.request_id && this._hass.user?.is_admin) {
-      const approve = element("button", "Submit this quarter to fleet controller");
+      const approve = element("button", this.t("submit_this_quarter_to_fleet_controller", "Submit this quarter to fleet controller"));
       approve.type = "button";
       approve.disabled = Boolean(this.fleetRequest?.pending);
       approve.onclick = () => this.submitFleetQuarter(this.coordinationStrategy, offer.request_id);
       dispatch.append(approve);
     }
     if (this.fleetRequest) {
-      const status = element("p", this.fleetRequest.message, "muted");
+      const status = element("p", this.requestLabel(this.fleetRequest.message), "muted");
       status.setAttribute("role", "status");
       dispatch.append(status);
     }
     const review = element("section");
-    review.append(element("h2", "Forecast accuracy"),
-      element("p", "Trading forecast versus Home Assistant Recorder over the last seven days. Learning uses quarters when measured power followed the plan.", "muted"));
+    review.append(element("h2", this.t("forecast_accuracy", "Forecast accuracy")),
+      element("p", this.t("accuracy_description", "Trading forecast versus Home Assistant Recorder over the last seven days. Learning uses quarters when measured power followed the plan."), "muted"));
     const next = data.shadow_plan?.status === "Available" ? data.shadow_plan.intervals?.[0] : null;
     const results = data.battery_review ?? [];
     if (!results.some(result => result.samples)) {
-      review.append(element("p", "Waiting for completed forecasts and matching Recorder measurements.", "coordination-status"));
+      review.append(element("p", this.t("waiting_for_measurements", "Waiting for completed forecasts and matching Recorder measurements."), "coordination-status"));
     }
     for (const device of devices) {
       const result = results.find(item => item.soc_entity_id === device.soc_entity_id);
       if (!result?.samples) continue;
       const card = element("article", null, "review-card");
       card.append(element("strong", device.name),
-        element("p", `${result.samples} quarters · Mean absolute error ${format.format(result.mae_pp)} percentage points`));
+        element("p", this.t("quarters_mean_absolute_error_percentage_points", "Quarters: {count}\nMean absolute error: {error} percentage points", {count: result.samples, error: format.format(result.mae_pp)}), "lines"));
       const target = next?.battery_power_w?.[device.index];
       const raw = soc(next?.battery_end_soc_percent?.[device.index]);
       const learned = target ? result.learning[target > 0 ? "charge" : "discharge"] : null;
       if (raw != null && learned?.correction_pp != null) {
         const adjusted = Math.max(0, Math.min(100, raw + learned.correction_pp));
-        card.append(element("p", `Next quarter · Model ${percent(raw)} · Calibrated estimate ${percent(adjusted)}`));
+        card.append(element("p", this.t("next_quarter_model_calibrated_estimate", "Next quarter\nModel: {model}\nCalibrated estimate: {estimate}", {model: percent(raw), estimate: percent(adjusted)}), "lines"));
       }
       const samples = result.learning.charge.samples + result.learning.discharge.samples;
-      card.append(element("p", `${samples} comparable quarters · At least 8 per direction are needed to calibrate.`, "muted"),
-        table(["Quarter ended", "Forecast", "Measured", "Error (pp)"], result.recent.map(row => [
+      card.append(element("p", this.t("calibration_samples", "Comparable quarters: {count}\nAt least 8 per direction are needed to calibrate.", {count: samples}), "muted lines"),
+        table([this.t("quarter_ended", "Quarter ended"), this.t("forecast", "Forecast"), this.t("measured", "Measured"), this.t("error_pp", "Error (pp)")], result.recent.map(row => [
           at(row.end), percent(row.forecast_soc), percent(row.actual_soc),
           `${row.error_pp > 0 ? "+" : ""}${format.format(row.error_pp)}`,
         ])));
@@ -757,23 +785,28 @@ class Lahems2BatteryPanel extends HTMLElement {
       const history = (this.history.get(device.soc_entity_id) ?? []).slice();
       if (device.soc_percent != null) history.push([now, device.soc_percent]);
       else history.push([now, null]);
-      series.push({name: `${device.name} measured`, color: device.color, values: history, fill: true, step: true});
+      series.push({name: this.t("device_measured", "{name} measured", {name: device.name}), color: device.color, values: history, fill: true, step: true});
       const expected = external ? (schedules[device.index]?.intervals ?? []).flatMap(slot => [
         [Math.max(now, Date.parse(slot.start)), soc(slot.start_soc_percent)],
         [Date.parse(slot.end), soc(slot.end_soc_percent)],
       ]) : intervals.map(slot => [Date.parse(slot.end), soc(slot.battery_end_soc_percent?.[device.index])]);
-      series.push({name: `${device.name} expected · ${external ? "Device schedule" : "LAHEMS2"}`,
+      series.push({name: this.t("device_expected", "{name} expected ({source})", {name: device.name, source: external ? this.t("device_schedule", "Device schedule") : "LAHEMS2"}),
         color: device.color, dashed: true, values: expected});
-      if (device.eco) series.push({name: "EcoFlow controller forecast", color: "#3980c7", dashed: true, values: ecoForecast(states, now)});
     }
+    const tariffIds = data.tariff_entity_ids ?? {};
     const prices = [
-      ["Buy price", PRICES, "import_price", "#bf8312"],
-      ["Sell price", SELL_PRICES, "export_price", "#9d5bd0"],
+      [this.t("buy_price", "Buy price"), tariffIds.import, "import_price", "var(--buy)"],
+      [this.t("sell_price", "Sell price"), tariffIds.export, "export_price", "var(--sell)"],
     ].map(([name, entity, field, color]) => ({
       name, color, price: true, step: true,
-      values: pricePoints(states[entity], external ? plan.intervals ?? [] : intervals, field, start, end),
+      values: pricePoints(states[entity], external ? plan.intervals ?? [] : intervals, field, start, end, now),
     }));
     series.push(...prices);
+    // Plot in cents, but show the inspected tariff in the plan currency.
+    const currency = plan.currency ?? this._hass.config.currency;
+    const tariff = /^[A-Za-z]{3}$/.test(currency ?? "") ? new Intl.NumberFormat(this.language, {
+      style: "currency", currency, maximumFractionDigits: 4,
+    }) : null;
     const priceNumbers = prices.flatMap(row => row.values.map(([, value]) => value)).filter(value => value != null);
     const low = Math.min(0, ...priceNumbers);
     const high = Math.max(low + 1, 5, ...priceNumbers);
@@ -786,16 +819,16 @@ class Lahems2BatteryPanel extends HTMLElement {
     const x = time => left + (right - left) * (time - start) / (end - start);
     const y = percent => bottom - percent * (bottom - top) / 100;
     const chart = shape("svg", {class: "chart", viewBox: `0 0 ${width} ${bottom + 29}`,
-      role: "img", "aria-label": "Measured and projected battery charge with electricity prices"});
+      role: "img", "aria-label": this.t("outlook_description", "Measured and projected battery charge with electricity prices")});
     const plotId = "battery-outlook-plot";
     const clip = shape("clipPath", {id: plotId});
     clip.append(shape("rect", {x: left, y: top, width: right - left, height: bottom - top}));
     chart.append(clip,
       shape("rect", {class: "forecast", x: x(now), y: top, width: right - x(now), height: bottom - top}),
-      shape("text", {x: left, y: 13}, "Charge"),
-      shape("text", {x: (left + x(now)) / 2, y: 33, "text-anchor": "middle", class: "period"}, "Past"),
-      shape("text", {x: (x(now) + right) / 2, y: 33, "text-anchor": "middle", class: "period"}, "Outlook"));
-    if (priceNumbers.length) chart.append(shape("text", {x: right, y: 13, "text-anchor": "end"}, "Price · ct/kWh"));
+      shape("text", {x: left, y: 13}, this.t("charge", "Charge")),
+      shape("text", {x: (left + x(now)) / 2, y: 33, "text-anchor": "middle", class: "period"}, this.t("past", "Past")),
+      shape("text", {x: (x(now) + right) / 2, y: 33, "text-anchor": "middle", class: "period"}, this.t("outlook", "Outlook")));
+    if (priceNumbers.length) chart.append(shape("text", {x: right, y: 13, "text-anchor": "end"}, this.t("price_ct_kwh", "Price (ct/kWh)")));
     for (const tick of [0, 25, 50, 75, 100]) {
       chart.append(shape("line", {x1: left, x2: right, y1: y(tick), y2: y(tick), class: "guide"}),
         shape("text", {x: left - 5, y: y(tick) + 4, "text-anchor": "end"}, `${tick}%`));
@@ -805,7 +838,7 @@ class Lahems2BatteryPanel extends HTMLElement {
     for (const delta of ticks) {
       const time = now + delta * HOUR;
       chart.append(shape("line", {x1: x(time), x2: x(time), y1: top, y2: bottom, class: delta ? "guide" : "now"}),
-        shape("text", {x: x(time), y: bottom + 21, "text-anchor": "middle"}, delta ? clock.format(time) : "Now"));
+        shape("text", {x: x(time), y: bottom + 21, "text-anchor": "middle"}, delta ? clock.format(time) : this.t("now", "Now")));
     }
     const legend = element("div", null, "legend");
     const plotted = [];
@@ -839,17 +872,17 @@ class Lahems2BatteryPanel extends HTMLElement {
     const cursor = shape("line", {y1: top, y2: bottom, class: "cursor", "pointer-events": "none"});
     chart.append(curves, cursor);
     const power = this.renderPower(forecasts, selected, {end, now, width, left, right, x, format});
-    this.inspection = {start, end, now, plotted, x, cursor, clock, format, forecasts, fleet, selected, external,
+    this.inspection = {tariff, start, end, now, plotted, x, cursor, clock, format, forecasts, fleet, selected, external,
       powerCursor: power?.cursor};
 
     const heading = element("div", null, "chart-header");
     const title = element("div");
-    title.append(element("h2", "Battery outlook"), element("p", "5 hours of history · 19 hours ahead", "muted"));
+    title.append(element("h2", this.t("battery_outlook", "Battery outlook")), element("p", this.t("outlook_range", "History: 5 hours\nAhead: 19 hours"), "muted lines"));
     const strategies = element("div", null, "group");
     strategies.setAttribute("role", "group");
-    strategies.setAttribute("aria-label", "LAHEMS2 plan preview");
-    const choices = [["trading", "Trading"], ["zero_grid", "Zero grid"], ["baseline", "Baseline"]];
-    if (schedules.some(schedule => schedule.entity_id) || external) choices.push(["external", "Device schedules"]);
+    strategies.setAttribute("aria-label", this.t("lahems2_plan_preview", "LAHEMS2 plan preview"));
+    const choices = [["trading", this.t("trading", "Trading")], ["zero_grid", this.t("zero_grid", "Zero grid")], ["baseline", this.t("baseline", "Baseline")]];
+    if (schedules.some(schedule => schedule.entity_id) || external) choices.push(["external", this.t("device_schedules", "Device schedules")]);
     for (const [id, label] of choices) {
       strategies.append(this.button(label, id === this.strategy, () => {
         this.strategy = id;
@@ -858,31 +891,30 @@ class Lahems2BatteryPanel extends HTMLElement {
       }));
     }
     const planPicker = element("div", null, "plan-picker");
-    planPicker.append(element("small", "Plan preview"), strategies);
+    planPicker.append(element("small", this.t("plan_preview", "Plan preview")), strategies);
     heading.append(title, planPicker);
     const planNote = [
       data.batteries?.length
-        ? scenario?.status === "Available" ? "LAHEMS2 plan available" : scenario?.status || "Waiting for a LAHEMS2 forecast"
-        : "Add batteries in LAHEMS2 Configure to include them in the joint plan.",
+        ? scenario?.status === "Available" ? this.t("lahems2_plan_available", "LAHEMS2 plan available") : scenario?.status || this.t("waiting_for_a_lahems2_forecast", "Waiting for a LAHEMS2 forecast")
+        : this.t("add_batteries", "Add batteries in LAHEMS2 Configure to include them in the joint plan."),
       !intervals.length ? scenario?.reason : null,
       intervals.length ? plan.phase_forecast_method : null,
-      devices.some(device => device.index === "ecoflow") ? "EcoFlow uses its own plan until added in LAHEMS2." : null,
-      data.ev_schedule_status ? `EV plan: ${data.ev_schedule_status}` : null,
-      this.historyError ? "Charge history unavailable" : null,
+      data.ev_schedule_status ? this.t("ev_plan", "EV plan: {status}", {status: data.ev_schedule_status}) : null,
+      this.historyError ? this.t("charge_history_unavailable", "Charge history unavailable") : null,
     ];
     const scheduleNote = devices.map(device => {
       const source = schedules[device.index];
-      if (!source?.entity_id) return `${device.name}: No external power schedule configured`;
+      if (!source?.entity_id) return this.t("device_no_external_power_schedule_configured", "{name}: No external power schedule configured", {name: device.name});
       const reported = Date.parse(source.last_reported);
-      const timestamp = Number.isFinite(reported) ? `; reported at ${clock.format(reported)}` : "";
+      const timestamp = Number.isFinite(reported) ? this.t("report_suffix", "; reported at {time}", {time: clock.format(reported)}) : "";
       return `${device.name}: ${source.status} (${source.entity_id}${timestamp})`;
     });
-    const empty = element("p", "Waiting for charge readings or prices.", "muted");
+    const empty = element("p", this.t("waiting_for_charge_readings_or_prices", "Waiting for charge readings or prices."), "muted");
     this.chartHeader.replaceChildren(heading);
     this.chartPlot.replaceChildren(...(plotted.length ? [legend, chart] : [empty]),
       ...(power ? [power.chart, power.legend] : []));
     this.timeline.hidden = this.readingValues.hidden = !plotted.length && !power;
-    this.planNote.textContent = (external ? scheduleNote : planNote).filter(Boolean).join(" · ");
+    this.planNote.textContent = (external ? scheduleNote : planNote).filter(Boolean).join("\n");
     this.updateInspection();
   }
 
@@ -895,8 +927,8 @@ class Lahems2BatteryPanel extends HTMLElement {
     const top = 23;
     const bottom = 95;
     const chart = shape("svg", {class: "chart power-chart", viewBox: `0 0 ${width} 122`, role: "img",
-      "aria-label": "Expected battery power in kilowatts. Positive means charging, negative means discharging. The band shows system mode."});
-    chart.append(shape("text", {x: left, y: 13}, "Battery power · kW"),
+      "aria-label": this.t("power_chart_description", "Expected battery power in kilowatts. Positive means charging, negative means discharging. The band shows system mode.")});
+    chart.append(shape("text", {x: left, y: 13}, this.t("battery_power_kw", "Battery power (kW)")),
       shape("rect", {class: "forecast", x: x(now), y: top, width: right - x(now), height: bottom - top}),
       shape("line", {class: "guide", x1: left, x2: right, y1: center, y2: center}),
       shape("line", {class: "now", x1: x(now), x2: x(now), y1: top, y2: bottom}));
@@ -904,42 +936,60 @@ class Lahems2BatteryPanel extends HTMLElement {
       [bottom, `−${format.format(scale / 1000)}`]]) {
       chart.append(shape("text", {x: left - 5, y: y + 4, "text-anchor": "end"}, label));
     }
-    chart.append(shape("text", {x: left - 5, y: 113, "text-anchor": "end"}, "Mode"));
+    chart.append(shape("text", {x: left - 5, y: 113, "text-anchor": "end"}, this.t("mode", "Mode")));
     visible.forEach((row, index) => {
       const {net, known, total} = summaries[index];
       const start = x(Math.max(row.start, now));
       const barWidth = x(Math.min(row.end, end)) - start;
       if (net != null) {
         const height = Math.abs(net) * (center - top) / scale;
-        const color = net < 0 ? "#ca692b" : "#218c82";
+        const color = net < 0 ? "var(--discharge)" : "var(--charge)";
         const bar = shape("rect", {x: start, width: barWidth, y: net > 0 ? center - height : center,
           height: Math.max(1, height), fill: color, stroke: color, "stroke-width": known < total ? 1 : 0,
           class: known < total ? "partial" : ""});
-        bar.append(shape("title", {}, `${format.format(net)} W · ${known}/${total} batteries`));
+        bar.append(shape("title", {}, this.t("w_batteries", "{power} W\n{known}/{total} batteries", {power: format.format(net), known, total})));
         chart.append(bar);
       }
       const marker = shape("rect", {x: start, width: barWidth, y: 103, height: 12, class: `mode-band ${modeClass(row.mode)}`});
-      marker.append(shape("title", {}, row.mode));
+      marker.append(shape("title", {}, this.modeLabel(row.mode)));
       chart.append(marker);
     });
     const cursor = shape("line", {y1: top, y2: 115, class: "cursor", "pointer-events": "none"});
     chart.append(cursor);
     const legend = element("div", null, "legend");
-    legend.setAttribute("aria-label", "Expected system modes");
-    for (const mode of new Set(visible.map(row => row.mode))) legend.append(element("span", mode, modeClass(mode)));
+    legend.setAttribute("aria-label", this.t("expected_system_modes", "Expected system modes"));
+    for (const mode of new Set(visible.map(row => row.mode))) legend.append(element("span", this.modeLabel(mode), modeClass(mode)));
     return {chart, cursor, legend};
+  }
+
+  modeLabel(mode) {
+    switch (mode) {
+      case "Pause": return this.t("pause", "Pause");
+      case "Max charge": return this.t("max_charge", "Max charge");
+      case "Max discharge": return this.t("max_discharge", "Max discharge");
+      case "Maximise profit": return this.t("maximise_profit", "Maximise profit");
+      case "Unknown": return this.t("unknown", "Unknown");
+      case "NoM": return this.t("nom", "NoM");
+      case "Mixed": return this.t("mixed", "Mixed");
+      case "Idle": return this.t("idle", "Idle");
+      case "Max buy": return this.t("max_buy", "Max buy");
+      case "Buy": return this.t("buy", "Buy");
+      case "Max sell": return this.t("max_sell", "Max sell");
+      case "Sell": return this.t("sell", "Sell");
+      default: return mode;
+    }
   }
 
   updateInspection() {
     if (!this.inspection) return;
-    const {start, end, now, plotted, x, cursor, clock, format, forecasts, fleet, selected, external, powerCursor} = this.inspection;
+    const {tariff, start, end, now, plotted, x, cursor, clock, format, forecasts, fleet, selected, external, powerCursor} = this.inspection;
     const time = start + Number(this.timeInput.value) * (end - start) / Number(this.timeInput.max);
     cursor.setAttribute("x1", x(time));
     cursor.setAttribute("x2", x(time));
     cursor.setAttribute("visibility", time === now ? "hidden" : "visible");
     powerCursor?.setAttribute("x1", x(time));
     powerCursor?.setAttribute("x2", x(time));
-    const timeLabel = time === now ? "Now" : clock.format(time);
+    const timeLabel = time === now ? this.t("now", "Now") : clock.format(time);
     this.timeOutput.textContent = timeLabel;
     this.timeInput.setAttribute("aria-valuetext", timeLabel);
     const values = plotted.flatMap(row => {
@@ -953,7 +1003,9 @@ class Lahems2BatteryPanel extends HTMLElement {
       const estimate = !row.step && next > 0
         ? value + (segment[next][1] - value) * (time - stamp) / (segment[next][0] - stamp)
         : value;
-      const reading = element("span", `${row.name} ${format.format(estimate)}${row.price ? " ct/kWh" : "%"}`,
+      const amount = row.price && tariff ? `${tariff.format(estimate / 100)}/kWh`
+        : `${format.format(estimate)}${row.price ? " ct/kWh" : "%"}`;
+      const reading = element("span", `${row.name} ${amount}`,
         row.dashed ? "dashed" : "");
       reading.style.setProperty("--ink", row.color);
       return [reading];
@@ -963,25 +1015,25 @@ class Lahems2BatteryPanel extends HTMLElement {
     if (forecast) {
       const watts = value => `${format.format(value)} W`;
       const scope = powerSummary(selected.map(index => forecast.powers[index]));
-      const coverage = scope.known < scope.total ? ` · ${scope.known}/${scope.total} scheduled` : "";
-      detail.push(element("div", `${clock.format(forecast.start)}–${clock.format(forecast.end)} · ${external ? "Device schedules" : "Simulated"} · ${forecast.mode}`));
+      const coverage = scope.known < scope.total ? "\n" + this.t("scheduled", "{known}/{total} scheduled", {known: scope.known, total: scope.total}) : "";
+      detail.push(element("div", `${clock.format(forecast.start)}–${clock.format(forecast.end)}\n${external ? this.t("device_schedules", "Device schedules") : this.t("simulated", "Simulated")}\n${this.t("mode_value", "Mode: {mode}", {mode: this.modeLabel(forecast.mode)})}`, "lines"));
       if (scope.net != null) detail.push(element("div",
-        `${coverage ? "Known subtotal" : "Net battery power"} ${watts(scope.net)} · Charge ${watts(scope.charge)} · Discharge ${watts(scope.discharge)}${coverage}`));
+        this.t("charge_discharge", "{label}: {net}\nCharge: {charge}\nDischarge: {discharge}{coverage}", {label: coverage ? this.t("known_subtotal", "Known subtotal") : this.t("net_battery_power", "Net battery power"), net: watts(scope.net), charge: watts(scope.charge), discharge: watts(scope.discharge), coverage}), "lines"));
       for (const index of selected) {
         const value = forecast.powers[index];
-        detail.push(element("div", `${fleet[index].name} · ${value == null ? "Schedule unavailable" : watts(value)}`));
+        detail.push(element("div", `${fleet[index].name}: ${value == null ? this.t("schedule_unavailable", "Schedule unavailable") : watts(value)}`));
       }
       if (forecast.grid != null) {
-        const direction = forecast.grid < 0 ? "export" : forecast.grid > 0 ? "import" : "balanced";
+        const direction = forecast.grid < 0 ? this.t("export_direction", "export") : forecast.grid > 0 ? this.t("import_direction", "import") : this.t("balanced_direction", "balanced");
         const kwh = Math.abs(forecast.grid) * (forecast.end - forecast.start) / 3_600_000_000;
-        detail.push(element("div", `${external ? "Estimated" : "Simulated"} grid ${direction} · ${watts(Math.abs(forecast.grid))} · ${format.format(kwh)} kWh`));
+        detail.push(element("div", this.t("grid_kwh", "{source} grid {direction}: {power}\nEnergy: {energy} kWh", {source: external ? this.t("estimated", "Estimated") : this.t("simulated", "Simulated"), direction, power: watts(Math.abs(forecast.grid)), energy: format.format(kwh)}), "lines"));
       }
     } else if (time >= now) {
-      detail.push(element("div", "No battery-power forecast for this quarter", "muted"));
+      detail.push(element("div", this.t("missing_quarter", "No battery-power forecast for this quarter"), "muted"));
     }
     this.readingValues.replaceChildren(...values, ...detail);
-    if (!values.length && !detail.length) this.readingValues.append(element("div", "No reading at this time", "muted"));
+    if (!values.length && !detail.length) this.readingValues.append(element("div", this.t("no_reading_at_this_time", "No reading at this time"), "muted"));
   }
 }
 
-customElements.define("lahems2-batteries-panel", Lahems2BatteryPanel);
+if (!customElements.get("lahems2-batteries-panel")) customElements.define("lahems2-batteries-panel", Lahems2BatteryPanel);

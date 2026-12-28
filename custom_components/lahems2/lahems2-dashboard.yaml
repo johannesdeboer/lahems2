@@ -55,16 +55,3 @@ views:
             section: shadow
             grid_options:
               columns: full
-  - title: EcoFlow Dashboard
-    path: ecoflow
-    icon: mdi:battery-charging
-    type: sections
-    max_columns: 2
-    sections:
-      - type: grid
-        column_span: 2
-        cards:
-          - type: custom:lahems2-battery-card
-            section: ecoflow
-            grid_options:
-              columns: full

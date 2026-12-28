@@ -1,6 +1,19 @@
 """Configuration and input roles for LAHEMS2."""
 
-from dataclasses import dataclass
+from __future__ import annotations
+
+from asyncio import Lock
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import TYPE_CHECKING
+from weakref import WeakValueDictionary
+
+from homeassistant.util.hass_dict import HassKey
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
+    from .config_flow import Lahems2OptionsFlow
 
 DOMAIN = "lahems2"
 LOVELACE_DASHBOARD_PATH = "lahems2-home"
@@ -14,13 +27,35 @@ AREA = "area"
 BINDINGS = "bindings"
 BATTERIES = "batteries"
 SETTINGS = "settings"
-FLEET_LEASE = f"{DOMAIN}_fleet_lease"
+
+
+@dataclass
+class Lahems2State:
+    """Shared runtime state for battery commands and meter reviews."""
+
+    fleet_lease: datetime | None = None
+    pending_nom: str | None = None
+    command_lock: Lock = field(default_factory=Lock)
+    meter_reviews: WeakValueDictionary[str, Lahems2OptionsFlow] = field(default_factory=WeakValueDictionary)
+
+
+DATA_STATE: HassKey[Lahems2State] = HassKey(f"{DOMAIN}_state")
+
+
+def get_state(hass: HomeAssistant) -> Lahems2State:
+    """Get or initialize the integration's shared state."""
+    if DATA_STATE not in hass.data:
+        hass.data[DATA_STATE] = Lahems2State()
+    return hass.data[DATA_STATE]
+
 
 TEMPERATURE_MAX_AGE = "temperature_max_age_minutes"
 TARIFF_MAX_AGE = "tariff_max_age_minutes"
 PHASE_METER_MAX_AGE = "phase_meter_max_age_minutes"
 METER_RECOVERY_SECONDS = "meter_recovery_seconds"
 DEFAULT_METER_RECOVERY_SECONDS = 30
+# Battery power and SoC must be this recent for commissioning and commands.
+BATTERY_MAX_AGE = timedelta(minutes=2)
 FRESHNESS_DEFAULTS = {TEMPERATURE_MAX_AGE: 15, TARIFF_MAX_AGE: 15, PHASE_METER_MAX_AGE: 0.25}
 
 

@@ -1,0 +1,16 @@
+-r requirements-test.txt
+playwright==1.66.1
+
+# Home Assistant 2026.11.1 loads these during frontend bootstrap with --skip-pip.
+# Conversation and Assist
+gazetteer-matcher==1.1.0
+hassil==3.12.1
+home-assistant-intents==2026.10.27
+pymicro-vad==1.0.1
+pyspeex-noise==1.0.2
+mutagen==1.48.1
+# Camera, ffmpeg and remote control
+PyTurboJPEG==1.8.3
+ha-ffmpeg==3.2.2
+infrared-protocols==10.5.0
+rf-protocols==4.3.0

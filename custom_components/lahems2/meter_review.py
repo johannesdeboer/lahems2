@@ -1,18 +1,18 @@
 """Serve live P1 readings to the Home Assistant options flow panel."""
 
-from weakref import WeakValueDictionary
-
 import probatio as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.data_entry_flow import FlowResultType, UnknownFlow
+
+from .const import get_state
 
 PANEL_PATH = "lahems2-meter-check"
 
 
 def reviews(hass):
     """Keep drafts scoped to the lifetime of their options flows."""
-    return hass.data.setdefault("lahems2_meter_reviews", WeakValueDictionary())
+    return get_state(hass).meter_reviews
 
 
 @websocket_api.websocket_command({

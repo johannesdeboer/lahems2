@@ -2,6 +2,9 @@
 
 import asyncio
 from collections import Counter
+from datetime import timedelta
+from hashlib import sha256
+import json
 
 import probatio as vol
 
@@ -9,17 +12,21 @@ from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.storage import Store
 from homeassistant.util.dt import utcnow
 
-from .const import BATTERIES, BINDINGS, DOMAIN, FLEET_LEASE, live_mode_enabled
+from .const import BATTERIES, BATTERY_MAX_AGE, BINDINGS, DOMAIN, get_state, live_mode_enabled
+from .energy import timestamp
+from .model import numeric_value
 
 CONTROL = "control"
+COMMISSIONING = "commissioning"
+NOT_COMMISSIONED = "Run the Live Mode readiness check for this battery"
 MODES = {
     "pause": "Pause", "nom": "NoM", "max_buy": "Max charge",
     "max_sell": "Max discharge", "trading": "Maximise profit",
 }
 SELECT_DOMAINS = {"select", "input_select"}
-PENDING_NOM = f"{DOMAIN}_pending_nom"
 
 
 def _bound_entity(hass, binding, domains):
@@ -35,6 +42,40 @@ def _bound_entity(hass, binding, domains):
     return entity_id if entity_id.partition(".")[0] in domains else None
 
 
+def fingerprint(battery):
+    """Hash every saved battery setting, so any remapping or limit change voids the record."""
+    saved = {key: value for key, value in battery.items() if key != COMMISSIONING}
+    return sha256(json.dumps(saved, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def commissioned(battery):
+    """True only while the recorded readiness check matches the battery's current settings."""
+    record = battery.get(COMMISSIONING)
+    return isinstance(record, dict) and record.get("fingerprint") == fingerprint(battery)
+
+
+def _lease_store(hass, entry):
+    return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.fleet_lease")
+
+
+async def async_restore_lease(hass, entry):
+    """Reload a fleet lease saved before a restart so it keeps blocking commands."""
+    state = get_state(hass)
+    if state.fleet_lease is None and (data := await _lease_store(hass, entry).async_load()):
+        if lease := timestamp(data.get("expires_at")):
+            state.fleet_lease = lease
+
+
+async def async_save_lease(hass, entry, expires):
+    """Write the lease to disk; the caller holds it in memory once its checks still pass."""
+    await _lease_store(hass, entry).async_save({"expires_at": expires.isoformat()})
+
+
+async def async_clear_lease(hass, entry):
+    get_state(hass).fleet_lease = None
+    await _lease_store(hass, entry).async_remove()
+
+
 def mode_options(state):
     """Return exact options advertised by a live controller."""
     if state is None or state.state in {"unavailable", "unknown"}:
@@ -45,9 +86,21 @@ def mode_options(state):
     return [option for option in options if isinstance(option, str) and option]
 
 
+def _stale_reading(hass, bindings, now):
+    """Explain why a battery's measured power or SoC cannot back a mode change."""
+    for key, label in (("battery_power", "measured power"), ("battery_soc", "state of charge")):
+        entity_id = _bound_entity(hass, bindings.get(key), {"sensor"})
+        state = hass.states.get(entity_id) if entity_id else None
+        if (state is None or numeric_value(state.state) is None
+                or not timedelta(0) <= now - state.last_reported < BATTERY_MAX_AGE):
+            return f"No fresh {label} reading"
+    return None
+
+
 def battery_controls(hass, batteries):
     """Report each configured controller and the modes it can currently accept."""
     controls = []
+    now = utcnow()
     for battery in batteries:
         config = battery.get(CONTROL, {})
         power = battery.get(BINDINGS, {}).get("battery_power", {})
@@ -60,6 +113,8 @@ def battery_controls(hass, batteries):
         domain = entity_id.partition(".")[0] if entity_id else None
         if not config.get("enabled"):
             reason = "Manual control disabled" if config else "No manual controller configured"
+        elif not commissioned(battery):
+            reason = NOT_COMMISSIONED
         elif not options:
             reason = "Mode entity unavailable"
         elif (domain == "input_select" or config.get("guard")) and (guard is None or guard.state != "on"):
@@ -67,7 +122,7 @@ def battery_controls(hass, batteries):
         elif not hass.services.has_service(domain, "select_option"):
             reason = "Mode action unavailable"
         else:
-            reason = None
+            reason = _stale_reading(hass, battery.get(BINDINGS, {}), now)
         current = next((mode for mode, option in modes.items() if options and state.state == option), None)
         controls.append({
             "id": power.get("registry_id") or power.get("entity_id"),
@@ -81,9 +136,10 @@ def battery_controls(hass, batteries):
             },
         })
 
-    pending = hass.data.get(PENDING_NOM)
+    runtime = get_state(hass)
+    pending = runtime.pending_nom
     if pending and any(control["id"] == pending and control["current"] == "nom" for control in controls):
-        hass.data.pop(PENDING_NOM)
+        runtime.pending_nom = None
         pending = None
     entities = Counter(control["entity_id"] for control in controls if control["entity_id"])
     for control in controls:
@@ -110,18 +166,21 @@ def battery_controls(hass, batteries):
 @websocket_api.async_response
 async def websocket_battery_mode(hass, connection, msg):
     """Send one manual mode request to the mapped controller."""
-    lock = hass.data.setdefault(f"{DOMAIN}_battery_mode_lock", asyncio.Lock())
+    runtime = get_state(hass)
+    lock = runtime.command_lock
     if lock.locked():
         connection.send_error(msg["id"], "busy", "Another battery mode request is in progress.")
         return
     async with lock:
-        now = utcnow()
-        if hass.data.get(FLEET_LEASE, now) > now:
-            connection.send_error(msg["id"], "busy", "A fleet request may still be active.")
-            return
         entries = [entry for entry in hass.config_entries.async_entries(DOMAIN)
                    if entry.state is ConfigEntryState.LOADED]
-        profile = (entries[0].options or entries[0].data) if len(entries) == 1 else {}
+        if len(entries) == 1:
+            await async_restore_lease(hass, entries[0])
+        now = utcnow()
+        if (runtime.fleet_lease or now) > now:
+            connection.send_error(msg["id"], "busy", "A fleet request may still be active.")
+            return
+        profile = entries[0].data if len(entries) == 1 else {}
         if not live_mode_enabled(profile):
             connection.send_error(msg["id"], "shadow_mode", "Select Live Mode in Configure LAHEMS2 to send commands.")
             return
@@ -137,7 +196,7 @@ async def websocket_battery_mode(hass, connection, msg):
         option = mode["option"]
         if control["reported_option"] != option:
             if msg["mode"] == "nom":
-                hass.data[PENDING_NOM] = control["id"]
+                runtime.pending_nom = control["id"]
             try:
                 async with asyncio.timeout(8):
                     await hass.services.async_call(
@@ -152,8 +211,8 @@ async def websocket_battery_mode(hass, connection, msg):
                 return
         state = hass.states.get(entity_id)
         reported = bool(state and state.state == option)
-        if reported and hass.data.get(PENDING_NOM) == control["id"]:
-            hass.data.pop(PENDING_NOM)
+        if reported and runtime.pending_nom == control["id"]:
+            runtime.pending_nom = None
         connection.send_result(msg["id"], {
             "reported": reported,
             "option": option, "helper": entity_id.startswith("input_select."),

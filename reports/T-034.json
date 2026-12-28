@@ -1,0 +1,515 @@
+{
+  "headline": "A battery and a price sensor cannot get through setup.",
+  "state": "bad",
+  "summary": "Phase 2 misses its setup goal. The larger test home tracked grid changes in Shadow Mode, but both overview sizes showed an internal label. Shorten setup and verify battery safety before enabling control.",
+  "numbers": [
+    {
+      "label": "Tests passed",
+      "value": 159,
+      "of": 159,
+      "state": "ok",
+      "note": "Five subtests also passed. The run produced six warnings."
+    },
+    {
+      "label": "Integration test coverage",
+      "value": 95.52,
+      "unit": "%",
+      "state": "ok",
+      "note": "Above the 95% target. Tests missed 153 of 3,416 statements."
+    },
+    {
+      "label": "Browser checks passed",
+      "value": 11,
+      "of": 13,
+      "state": "bad",
+      "note": "The same status label failed at both screen sizes."
+    },
+    {
+      "label": "Setup screens",
+      "value": 6,
+      "state": "bad",
+      "note": "The larger home needed six screens. The target allows at most five."
+    }
+  ],
+  "questions": [
+    "Should V2G Liberty alone set the car schedule through version 1.0, or should Shadow Mode also compare alternative charging times? This decides whether the planner treats the car schedule as fixed."
+  ],
+  "findings": [
+    {
+      "title": "Manual changes may use outdated battery readings",
+      "level": "high",
+      "why": "A controller can still offer a mode after battery readings go stale. The review found no check on the age of power or charge readings before a manual change.",
+      "evidence": "battery_control.py:70–123,133–175 and battery_coordination.py:143–153",
+      "task": "T-047"
+    },
+    {
+      "title": "Live Mode lacks a required battery test",
+      "level": "high",
+      "why": "A checkbox can enable Live Mode without proving who controls each battery or whether its limits are safe. The separate battery test does not block activation.",
+      "evidence": "config_flow.py:513–530 and fleet_test.py",
+      "task": "T-039"
+    },
+    {
+      "title": "Setup requires heating equipment and a grid meter",
+      "level": "high",
+      "why": "A household with just a battery and a price sensor gets stuck. Setup also requires indoor temperature, a thermostat and a grid meter.",
+      "evidence": "const.py:85,90,99 and scripts/test_run.py — area, temperatures, heat, energy, battery, review",
+      "task": "T-038"
+    },
+    {
+      "title": "The guide for matching sensors is missing",
+      "level": "high",
+      "why": "The project marked this work complete, but the promised guide is absent. Brand support needs common rules for reading units and power direction.",
+      "evidence": "tasks/done/T-021-roles-spec.md and reports/T-027.md. No docs/specs/roles.md in checkout or local path history.",
+      "task": "T-035"
+    },
+    {
+      "title": "Battery brands lack setup profiles",
+      "level": "high",
+      "why": "Setup has no brand catalogue to interpret battery readings. EcoFlow and Sessy are the suggested starting points, with other brands still awaiting verification.",
+      "evidence": "sources.py and custom_components/lahems2/ — no brand profile catalogue or loader",
+      "task": "T-036"
+    },
+    {
+      "title": "Automatic battery matching is incomplete",
+      "level": "high",
+      "why": "Setup suggests some readings, but users still have to identify battery connections that a brand profile could match.",
+      "evidence": "sources.py — Sources.device_defaults and Sources.battery_defaults",
+      "task": "T-037"
+    },
+    {
+      "title": "The overview shows an internal status label",
+      "level": "medium",
+      "why": "Users see “check_inputs” instead of “Check inputs” when the export price is missing. Both desktop and phone checks failed.",
+      "evidence": "sensor.py:155–164, dashboard.js:437 and translations/en.json",
+      "task": "T-048"
+    },
+    {
+      "title": "Some setup and sensor labels stay in English",
+      "level": "medium",
+      "why": "The unset phase choice and names for sensors that copy readings bypass translation. Users changing language could see mixed labels.",
+      "evidence": "config_flow.py:379,989 and sensor.py:248",
+      "task": "T-052"
+    },
+    {
+      "title": "The browser test needs extra installation steps",
+      "level": "medium",
+      "why": "The first matching browser run stalled before taking pictures. Extra Home Assistant packages let both panels open, even though unrelated startup errors remained.",
+      "evidence": "scripts/test_run.py and docs/CONTEXT.md — 4/7 initially, 8/11 on retries and 11/13 after adding conversation and assist dependencies. Missing ffmpeg and gTTS also logged.",
+      "task": "T-051"
+    },
+    {
+      "title": "The available beta trails the reviewed work",
+      "level": "medium",
+      "why": "The only local beta tag for this release is 0.5.0-beta.1. Testers need a verified upgrade, and the version used to refresh cached panels has not changed.",
+      "evidence": "manifest.json, __init__.py:73–81 and tasks/done/T-004-first-beta.md — test installation on 6 December",
+      "task": "T-050"
+    },
+    {
+      "title": "Project guidance still describes older behaviour",
+      "level": "low",
+      "why": "Some guidance still describes old settings storage, battery control and completed test work. The sample dashboard still names one brand.",
+      "evidence": "docs/ARCHITECTURE.md, README.md, quality_scale.yaml and lahems2-dashboard.yaml:58",
+      "task": "T-049"
+    },
+    {
+      "title": "The panels still need visual approval criteria",
+      "level": "low",
+      "why": "Desktop power units wrap onto separate lines. The project lacks a shared design guide for reviewing both screen sizes.",
+      "evidence": "tasks/done/T-046-battery-panel-colour-tokens.md references missing docs/specs/ui.md. See lahems2-overview-desktop.png.",
+      "task": "T-053"
+    }
+  ],
+  "goals": [
+    {
+      "name": "Phase 0 · Project workflow",
+      "state": "ok",
+      "note": "The first task moved through review and automated checks. The first beta reached the test home.",
+      "parts": [
+        {
+          "name": "Task rules and review process",
+          "state": "ok"
+        },
+        {
+          "name": "Automated checks",
+          "state": "ok"
+        },
+        {
+          "name": "First beta installation",
+          "state": "ok"
+        }
+      ]
+    },
+    {
+      "name": "Phase 1 · Works in any home",
+      "state": "ok",
+      "note": "No personal device identifiers were found. Test coverage cleared the 95% target.",
+      "parts": [
+        {
+          "name": "Portable device settings",
+          "state": "ok"
+        },
+        {
+          "name": "Coverage target",
+          "state": "ok"
+        },
+        {
+          "name": "Diagnostics and status icons",
+          "state": "ok"
+        },
+        {
+          "name": "Battery control reservations survive restarts",
+          "state": "ok"
+        },
+        {
+          "name": "Panel updates follow the release version",
+          "state": "ok"
+        }
+      ]
+    },
+    {
+      "name": "Phase 2 · Five-minute setup",
+      "state": "bad",
+      "note": "Setup must take under five minutes and fewer than six screens. The smallest home is blocked, and no person was timed.",
+      "parts": [
+        {
+          "name": "Automatic device suggestions",
+          "state": "partly"
+        },
+        {
+          "name": "Short setup with one battery and a price sensor",
+          "state": "bad"
+        },
+        {
+          "name": "Brand profiles",
+          "state": "open"
+        },
+        {
+          "name": "Required battery test before Live Mode",
+          "state": "open"
+        },
+        {
+          "name": "Timed setup",
+          "state": "open"
+        }
+      ]
+    },
+    {
+      "name": "Phase 3 · Visual energy dashboard",
+      "state": "partly",
+      "note": "Both sizes need approval. The existing charts still show power and room temperature separately.",
+      "parts": [
+        {
+          "name": "Shared chart colours",
+          "state": "ok"
+        },
+        {
+          "name": "Visible keyboard focus",
+          "state": "ok"
+        },
+        {
+          "name": "Browser screenshots",
+          "state": "ok"
+        },
+        {
+          "name": "Animated power flow",
+          "state": "open"
+        },
+        {
+          "name": "Redesigned 24-hour chart",
+          "state": "open"
+        },
+        {
+          "name": "Desktop and phone approval",
+          "state": "open"
+        }
+      ]
+    },
+    {
+      "name": "Phase 4 · Version 1.0",
+      "state": "partly",
+      "note": "There is no evidence of a week of Live Mode on real hardware without manual fixes.",
+      "parts": [
+        {
+          "name": "User guide",
+          "state": "partly"
+        },
+        {
+          "name": "Verified brand support table",
+          "state": "open"
+        },
+        {
+          "name": "Dutch translation",
+          "state": "open"
+        },
+        {
+          "name": "Final security review",
+          "state": "open"
+        },
+        {
+          "name": "One week of stable Live Mode",
+          "state": "open"
+        },
+        {
+          "name": "Default HACS store submission",
+          "state": "open"
+        }
+      ]
+    },
+    {
+      "name": "After version 1.0",
+      "state": "open",
+      "note": "The later projects have no stated release gate. Price trading and battery history provide a starting point.",
+      "parts": [
+        {
+          "name": "Better price planning",
+          "state": "open"
+        },
+        {
+          "name": "Community brand profiles",
+          "state": "open"
+        },
+        {
+          "name": "Whole-home energy history",
+          "state": "open"
+        }
+      ]
+    },
+    {
+      "name": "Energy 1 · Measurements and heating advice",
+      "state": "ok",
+      "note": "The overview shows readings and heating advice based on comfort and tariffs.",
+      "parts": [
+        {
+          "name": "Current measurements",
+          "state": "ok"
+        },
+        {
+          "name": "Comfort check",
+          "state": "ok"
+        },
+        {
+          "name": "Heating cost comparison",
+          "state": "ok"
+        }
+      ]
+    },
+    {
+      "name": "Energy 2 · Household balance and schedules",
+      "state": "ok",
+      "note": "The planner can read separate power flows and combine them into quarter-hour schedules.",
+      "parts": [
+        {
+          "name": "Grid, solar, car and battery readings",
+          "state": "ok"
+        },
+        {
+          "name": "Power direction and timing",
+          "state": "ok"
+        },
+        {
+          "name": "Car departure and charge targets",
+          "state": "ok"
+        },
+        {
+          "name": "Battery and grid limits",
+          "state": "ok"
+        },
+        {
+          "name": "Accepted car schedule",
+          "state": "ok"
+        }
+      ]
+    },
+    {
+      "name": "Energy 3 · Compare plans in Shadow Mode",
+      "state": "partly",
+      "note": "The planner compares costs and limits while keeping the accepted car schedule fixed. It guards against charging the battery from car exports.",
+      "parts": [
+        {
+          "name": "Compare trading, zero exchange and baseline",
+          "state": "ok"
+        },
+        {
+          "name": "Forecast costs and battery charge",
+          "state": "ok"
+        },
+        {
+          "name": "Earlier heating and pellet use",
+          "state": "ok"
+        },
+        {
+          "name": "Wood fuel costs",
+          "state": "ok"
+        },
+        {
+          "name": "Prevent unintended car transfers",
+          "state": "ok"
+        },
+        {
+          "name": "Flexible car scheduling",
+          "state": "open"
+        },
+        {
+          "name": "Intentional transfers with energy losses",
+          "state": "open"
+        },
+        {
+          "name": "Multiple heating zones",
+          "state": "open"
+        },
+        {
+          "name": "Heat released by a wood stove",
+          "state": "open"
+        }
+      ]
+    },
+    {
+      "name": "Energy 4 · Optional device control",
+      "state": "partly",
+      "note": "Manual changes and reviewed battery commands exist. EcoFlow and Sessy still need hardware checks before automatic control.",
+      "parts": [
+        {
+          "name": "Next-quarter safety preview",
+          "state": "ok"
+        },
+        {
+          "name": "Compare predictions with actual readings",
+          "state": "ok"
+        },
+        {
+          "name": "Manual and reviewed commands",
+          "state": "ok"
+        },
+        {
+          "name": "Transfer control to a single owner",
+          "state": "open"
+        },
+        {
+          "name": "Verify both battery brands",
+          "state": "open"
+        },
+        {
+          "name": "Test fallback on both devices",
+          "state": "open"
+        }
+      ]
+    },
+    {
+      "name": "Reuse existing energy controllers",
+      "state": "partly",
+      "note": "A single charging target cannot prove that the full car schedule is available. The current charger controller should retain control during evaluation.",
+      "parts": [
+        {
+          "name": "V2G Liberty readings and schedules",
+          "state": "partly"
+        },
+        {
+          "name": "Verify a full schedule on real equipment",
+          "state": "open"
+        },
+        {
+          "name": "Evaluate Day Ahead Optimizer schedules and control",
+          "state": "open"
+        }
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "file": "lahems2-overview-desktop.png",
+      "title": "Overview on desktop",
+      "state": "bad",
+      "note": "The home imports 0.85 kW and the battery supplies 0.2 kW. Under Data status, “check_inputs” appears above the missing export price."
+    },
+    {
+      "file": "lahems2-overview-phone.png",
+      "title": "Overview on a phone",
+      "state": "bad",
+      "note": "The cards stack cleanly and the grid now exports 1.5 kW. The browser detected the same status error below the visible area."
+    },
+    {
+      "file": "lahems2-batteries-desktop.png",
+      "title": "Home batteries on desktop",
+      "state": "ok",
+      "note": "The battery shows 55% charge, a 10% reserve and 200 W discharge. The 5-hour history and 19-hour outlook await more readings."
+    },
+    {
+      "file": "lahems2-batteries-phone.png",
+      "title": "Home batteries on a phone",
+      "state": "ok",
+      "note": "The tabs, chart and time slider fit. The legend wraps and the explanation continues below the screen."
+    }
+  ],
+  "tasks": [
+    {
+      "id": "T-021",
+      "name": "Guide to matching sensors",
+      "state": "bad",
+      "note": "Marked complete, but the promised guide is missing."
+    },
+    {
+      "id": "T-030",
+      "name": "Repair alerts for missing or stale inputs",
+      "state": "ok"
+    },
+    {
+      "id": "T-031",
+      "name": "Shared controls for battery commands and meter reviews",
+      "state": "ok"
+    },
+    {
+      "id": "T-032",
+      "name": "Keep settings together during upgrades",
+      "state": "ok"
+    },
+    {
+      "id": "T-033",
+      "name": "Record progress against quality standards",
+      "state": "ok"
+    },
+    {
+      "id": "T-040",
+      "name": "Show which control has keyboard focus",
+      "state": "ok"
+    },
+    {
+      "id": "T-041",
+      "name": "Separate facts on overview and battery panels",
+      "state": "ok"
+    },
+    {
+      "id": "T-042",
+      "name": "Shared overview chart colours",
+      "state": "ok"
+    },
+    {
+      "id": "T-043",
+      "name": "Translate panels and format prices",
+      "state": "partly",
+      "note": "Both main panels support translations and local currency formats. The overview still exposes an internal status label."
+    },
+    {
+      "id": "T-044",
+      "name": "Restore the test coverage check",
+      "state": "ok"
+    },
+    {
+      "id": "T-045",
+      "name": "Separate facts on meter and fleet panels",
+      "state": "ok"
+    },
+    {
+      "id": "T-046",
+      "name": "Match battery chart colours to the overview",
+      "state": "ok"
+    }
+  ],
+  "not_checked": [
+    "The test used one simulated home in Shadow Mode. It did not operate real batteries or verify Live Mode safety.",
+    "The home lacked the days of history needed to display an energy plan.",
+    "No person timed setup. The phone view used a browser simulation.",
+    "Keyboard navigation and administrator panels were outside the browser run.",
+    "Automated release checks, published releases and Marketplace upgrades were not independently verified."
+  ]
+}

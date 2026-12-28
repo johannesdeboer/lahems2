@@ -1,9 +1,4 @@
 const VIEWS = ["actual", "proposed", "energy_balance", "data_status"];
-const STRATEGIES = [
-  ["baseline", "No intervention", "Keep the forecast load and accepted EV plan"],
-  ["zero_grid", "Zero grid exchange", "Minimize import plus export"],
-  ["trading", "Price trading", "Minimize forecast net cost"],
-];
 
 function element(tag, text, className) {
   const node = document.createElement(tag);
@@ -23,6 +18,14 @@ const STYLES = `
     display: block; height: 100%; overflow: auto;
     color: var(--primary-text-color, #172421);
     background: var(--primary-background-color, #f2f5f3);
+    --energy-house-color: #6b7b99;
+    --energy-solar-color: #d7a72b;
+    --energy-grid-import-color: #466bc7;
+    --energy-grid-export-color: #2b9689;
+    --energy-ev-color: #8268c8;
+    --energy-battery-in-color: #00897b;
+    --energy-battery-out-color: #d4622f;
+    --energy-heat-color: #8268c8;
   }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
@@ -36,6 +39,7 @@ const STYLES = `
   }
   header strong { font-size: 20px; }
   header a { color: inherit; margin-inline-start: auto; }
+  header a:focus-visible { outline: 2px solid var(--primary-color, #00796b); outline-offset: 2px; }
   main { max-width: 1320px; margin: auto; padding: clamp(12px, 3vw, 32px); }
   .intro { border-inline-start: 4px solid var(--primary-color, #00796b); padding-inline-start: 16px; margin-bottom: 20px; }
   h1, h2, p { margin: 0; }
@@ -43,6 +47,7 @@ const STYLES = `
   h2 { font-size: 19px; margin-bottom: 10px; }
   p, li { line-height: 1.5; }
   .detail { color: var(--secondary-text-color, #465753); }
+  .lines, dd { white-space: pre-line; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 12px; }
   section {
     min-width: 0; padding: clamp(14px, 2vw, 20px);
@@ -55,12 +60,20 @@ const STYLES = `
   dd { margin: 2px 0 0; font-size: 17px; font-weight: 600; }
   .schedule-head { display: flex; flex-wrap: wrap; align-items: start; gap: 8px 16px; justify-content: space-between; }
   select { font: inherit; color: inherit; background: inherit; border: 1px solid var(--divider-color, #b2bfba); border-radius: 6px; padding: 6px; }
+  select:focus-visible {
+    outline: 2px solid var(--primary-color, #00796b);
+    outline-offset: 2px;
+  }
   .schedule dl { margin: 14px 0; }
   .shadow-plan dl { margin-block: 12px; }
   .strategy-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; margin-block: 14px; }
   .strategy {
     display: grid; gap: 5px; text-align: start; border: 1px solid var(--divider-color, #d3dfda);
     border-radius: 12px; padding: 12px; color: inherit; background: transparent; cursor: pointer; font: inherit;
+  }
+  .strategy:focus-visible {
+    outline: 2px solid var(--primary-color, #00796b);
+    outline-offset: 2px;
   }
   .strategy[aria-pressed="true"] { border-color: var(--primary-color, #00796b); box-shadow: inset 0 0 0 1px var(--primary-color, #00796b); }
   .strategy strong { font-size: 15px; }
@@ -130,21 +143,29 @@ class Lahems2Overview extends HTMLElement {
     this.cards = {};
     const style = element("style", STYLES);
     const header = element("header");
+    this.labels = [];
+    const bind = (node, text, attribute) => {
+      this.labels.push(() => {
+        if (attribute) node.setAttribute(attribute, text());
+        else node.textContent = text();
+      });
+      return node;
+    };
     this.menu = element("ha-menu-button");
-    this.menu.label = "Open Home Assistant menu";
-    this.settings = element("a", "Configure LAHEMS2");
+    this.labels.push(() => { this.menu.label = this.t("open_home_assistant_menu", "Open Home Assistant menu"); });
+    this.settings = bind(element("a"), () => this.t("configure_lahems2", "Configure LAHEMS2"));
     this.settings.href = "/config/integrations/integration/lahems2";
     this.settings.hidden = true;
     header.append(this.menu, element("strong", "LAHEMS2"), this.settings);
     const main = element("main");
     const intro = element("div", undefined, "intro");
-    this.operatingMode = element("p", undefined, "detail");
-    intro.append(element("h1", "Energy overview"), this.operatingMode);
+    this.operatingMode = element("p", undefined, "detail lines");
+    intro.append(bind(element("h1"), () => this.t("energy_overview", "Energy overview")), this.operatingMode);
     const cards = element("div", undefined, "cards");
-    for (const [key, label] of [["flow", "Power now"], ["heat", "Heating"], ["ev", "Electric vehicle"]]) {
+    for (const [key, label] of [["flow", () => this.t("power_now", "Power now")], ["heat", () => this.t("heating", "Heating")], ["ev", () => this.t("electric_vehicle", "Electric vehicle")]]) {
       const section = element("section");
       this.cards[key] = element("div");
-      section.append(element("h2", label), this.cards[key]);
+      section.append(bind(element("h2"), label), this.cards[key]);
       cards.append(section);
     }
     this.pelletCard = element("section");
@@ -153,9 +174,9 @@ class Lahems2Overview extends HTMLElement {
     const schedule = element("section", undefined, "schedule");
     const scheduleHead = element("div", undefined, "schedule-head");
     this.horizon = element("select");
-    this.horizon.setAttribute("aria-label", "EV schedule time range");
+    bind(this.horizon, () => this.t("ev_schedule_time_range", "EV schedule time range"), "aria-label");
     for (const hours of [6, 24]) {
-      const option = element("option", `Next ${hours} hours`);
+      const option = bind(element("option"), () => this.t("next_hours", "Next {hours} hours", {hours}));
       option.value = String(hours);
       this.horizon.append(option);
     }
@@ -163,7 +184,7 @@ class Lahems2Overview extends HTMLElement {
       this.hours = Number(this.horizon.value);
       this.renderSchedule();
     });
-    scheduleHead.append(element("h2", "Accepted EV schedule"), this.horizon);
+    scheduleHead.append(bind(element("h2"), () => this.t("accepted_ev_schedule", "Accepted EV schedule")), this.horizon);
     this.schedule = element("div");
     schedule.append(scheduleHead, this.schedule);
     this.shadowPlan = element("section", undefined, "shadow-plan");
@@ -182,7 +203,7 @@ class Lahems2Overview extends HTMLElement {
 
   setConfig(config) {
     const section = config.section ?? "overview";
-    if (!Object.hasOwn(this.sections, section)) throw new Error("Choose overview, schedule, shadow or status.");
+    if (!Object.hasOwn(this.sections, section)) throw new Error(this.t("choose_overview_schedule_shadow_or_status", "Choose overview, schedule, shadow or status."));
     this.dashboardSection = section;
     this.entityIds = config.entities ?? {};
     this.setAttribute("embedded", "");
@@ -195,8 +216,72 @@ class Lahems2Overview extends HTMLElement {
 
   static getStubConfig() { return {section: "overview"}; }
 
+  connectedCallback() { this.subscribeSnapshot(); }
+
+  disconnectedCallback() { this.unsubscribeSnapshot(); }
+
+  subscribeSnapshot() {
+    const connection = this._hass?.connection;
+    if (!this.isConnected || !connection || this.snapshotConnection === connection) return;
+    this.unsubscribeSnapshot();
+    this.snapshotConnection = connection;
+    const subscription = {};
+    this.snapshotSubscription = subscription;
+    connection.subscribeMessage(snapshot => {
+      if (this.snapshotSubscription !== subscription) return;
+      this.snapshot = snapshot;
+      if (this.formatKey) this.renderSections();
+    }, {type: "lahems2/subscribe_snapshot"}).then(unsubscribe => {
+      if (this.snapshotSubscription === subscription) subscription.unsubscribe = unsubscribe;
+      else return unsubscribe();
+    }).catch(error => {
+      if (this.snapshotSubscription === subscription) this.unsubscribeSnapshot();
+      console.warn("LAHEMS2 snapshot subscription", error);
+    });
+  }
+
+  unsubscribeSnapshot() {
+    const unsubscribe = this.snapshotSubscription?.unsubscribe;
+    this.snapshotSubscription = undefined;
+    this.snapshotConnection = undefined;
+    this.snapshot = undefined;
+    unsubscribe?.().catch(() => {});
+  }
+
+  t(key, fallback, values = {}) {
+    const id = "component.lahems2.common.panel_" + key;
+    const localized = this._hass?.localize?.(id, values);
+    if (localized && localized !== id) return localized;
+    const message = this.resources?.[id] ?? fallback;
+    return message.replace(/\{(\w+)\}/g, (_, name) => values[name]);
+  }
+
+  // Custom panels may not have the integration's common strings in hass.localize.
+  async loadLabels(hass, language) {
+    this.language = language;
+    this.resources = undefined;
+    this.labels.forEach(update => update());
+    if (!hass.callWS) return;
+    try {
+      const {resources} = await hass.callWS({
+        type: "frontend/get_translations", integration: ["lahems2"], category: "common", language,
+      });
+      if (language !== this.language) return;
+      this.resources = resources;
+    } catch (error) {
+      console.warn("LAHEMS2 translations", error);
+      return;
+    }
+    this.labels.forEach(update => update());
+    this.scheduleKey = this.shadowPlanKey = undefined;
+    this.renderSections();
+  }
+
   set hass(hass) {
     this._hass = hass;
+    const language = hass.locale?.language ?? hass.language ?? "en";
+    if (language !== this.language) this.loadLabels(hass, language);
+    this.subscribeSnapshot();
     this.menu.hass = hass;
     this.settings.hidden = !hass.user?.is_admin;
     const previous = this.sources;
@@ -221,7 +306,6 @@ class Lahems2Overview extends HTMLElement {
         if (!missing.size) break;
       }
     }
-    const language = hass.locale?.language ?? hass.language;
     const formatKey = `${language}/${hass.config.time_zone}`;
     if (formatKey === this.formatKey && VIEWS.every((view) => previous[view] === sources[view])) return;
     this.sources = sources;
@@ -234,20 +318,31 @@ class Lahems2Overview extends HTMLElement {
     this.axisClock = new Intl.DateTimeFormat(language, {
       timeZone: hass.config.time_zone, hour: "2-digit", minute: "2-digit",
     });
+    this.renderSections();
+  }
+
+  renderSections() {
     if (!this.dashboardSection || ["overview", "status"].includes(this.dashboardSection)) this.renderOverview();
     if (!this.dashboardSection || this.dashboardSection === "schedule") this.renderSchedule();
     if (!this.dashboardSection || this.dashboardSection === "shadow") this.renderShadowPlan();
   }
 
+  money(value, currency) {
+    if (!/^[A-Za-z]{3}$/.test(currency ?? "") || value == null || value === "" || !Number.isFinite(Number(value))) {
+      return this.quantity(value, currency ?? "");
+    }
+    return new Intl.NumberFormat(this.language, {style: "currency", currency}).format(value);
+  }
+
   quantity(value, unit) {
-    if (value == null || value === "" || !Number.isFinite(Number(value))) return "Unavailable";
+    if (value == null || value === "" || !Number.isFinite(Number(value))) return this.t("unavailable", "Unavailable");
     return `${this.number.format(value)} ${unit}`.trim();
   }
 
   flow(watts, positive, negative) {
-    if (!Number.isFinite(watts)) return "Unavailable";
-    if (watts === 0) return "Idle · 0 kW";
-    return `${watts > 0 ? positive : negative} · ${this.quantity(Math.abs(watts) / 1000, "kW")}`;
+    if (!Number.isFinite(watts)) return this.t("unavailable", "Unavailable");
+    if (watts === 0) return this.t("idle", "Idle");
+    return `${watts > 0 ? positive : negative} ${this.quantity(Math.abs(watts) / 1000, "kW")}`;
   }
 
   metrics(rows) {
@@ -260,27 +355,39 @@ class Lahems2Overview extends HTMLElement {
     return list;
   }
 
+  dataStatusLabel(entity) {
+    if (!entity) return this.t("waiting_for_lahems2", "Waiting for LAHEMS2");
+    const label = this._hass.formatEntityState?.(entity);
+    if (label && label !== entity.state) return label;
+    switch (entity.state) {
+      case "ready": return "Ready";
+      case "check_inputs": return "Check inputs";
+      case "unavailable": return this.t("unavailable", "Unavailable");
+      default: return this.t("unknown", "Unknown");
+    }
+  }
+
   renderOverview() {
     const {actual, proposed, energy_balance: balance, data_status: status} = this.sources;
-    const power = balance?.attributes ?? {};
-    this.operatingMode.textContent = power.live_mode ? "Live Mode · Battery commands available" :
-      "Shadow Mode · Monitoring and planning only";
-    const heat = actual?.attributes ?? {};
+    const power = {...balance?.attributes, ...this.snapshot?.energy_balance};
+    this.operatingMode.textContent = power.live_mode ? this.t("live_mode_battery_commands_available", "Live Mode\nBattery commands available") :
+      this.t("shadow_mode_monitoring_and_planning_only", "Shadow Mode\nMonitoring and planning only");
+    const heat = {...actual?.attributes, ...this.snapshot?.actual};
     const batteries = Array.isArray(power.batteries) ? power.batteries : [];
     this.cards.flow.replaceChildren(this.metrics([
-      ["Grid", this.flow(power.grid_w, "Importing", "Exporting")],
-      ["Solar", this.quantity(power.pv_w == null ? null : power.pv_w / 1000, "kW")],
+      [this.t("grid", "Grid"), this.flow(power.grid_w, this.t("importing", "Importing"), this.t("exporting", "Exporting"))],
+      [this.t("solar", "Solar"), this.quantity(power.pv_w == null ? null : power.pv_w / 1000, "kW")],
       ...batteries.map((battery, index) => [
-        `Home battery ${index + 1}`, this.flow(battery.power_w, "Charging", "Discharging"),
+        this.t("home_battery_number", "Home battery {number}", {number: index + 1}), this.flow(battery.power_w, this.t("charging", "Charging"), this.t("discharging", "Discharging")),
       ]),
     ]));
     this.cards.heat.replaceChildren(
       this.metrics([
-        ["Indoor temperature", this.quantity(heat.indoor_temperature, heat.indoor_temperature_unit || "")],
-        ["Setpoint", this.quantity(heat.comfort_target, heat.comfort_target_unit || "")],
-        ["Heat pump electrical power", this.quantity(heat.heat_pump_power_w == null ? null : heat.heat_pump_power_w / 1000, "kW")],
+        [this.t("indoor_temperature", "Indoor temperature"), this.quantity(heat.indoor_temperature, heat.indoor_temperature_unit || "")],
+        [this.t("setpoint", "Setpoint"), this.quantity(heat.comfort_target, heat.comfort_target_unit || "")],
+        [this.t("heat_pump_electrical_power", "Heat pump electrical power"), this.quantity(heat.heat_pump_power_w == null ? null : heat.heat_pump_power_w / 1000, "kW")],
       ]),
-      element("p", `Proposal: ${usableState(proposed, "Unavailable")}`),
+      element("p", this.t("proposal", "Proposal: {state}", {state: usableState(proposed, this.t("unavailable", "Unavailable"))})),
       element("p", proposed?.attributes.reason || "", "detail"),
     );
     const pellet = heat.pellet_stove;
@@ -288,66 +395,66 @@ class Lahems2Overview extends HTMLElement {
     if (pellet) {
       const rooms = Object.values(pellet.rooms);
       this.pelletCard.replaceChildren(
-        element("h2", "Pellet stove"),
+        element("h2", this.t("pellet_stove", "Pellet stove")),
         element("p", pellet.status, "detail"),
         this.metrics([
-          ["Estimated fuel stock", this.quantity(pellet.stock_kg, "kg")],
+          [this.t("estimated_fuel_stock", "Estimated fuel stock"), this.quantity(pellet.stock_kg, "kg")],
           ...rooms.map((room) => [
             room.name,
-            room.comfort_target != null ? `Setpoint · ${this.quantity(room.comfort_target, room.comfort_target_unit || "")}`
+            room.comfort_target != null ? this.t("setpoint_target", "Setpoint: {target}", {target: this.quantity(room.comfort_target, room.comfort_target_unit || "")})
               : room.usable ? this.quantity(room.reading, room.unit || "") : room.status,
           ]),
         ]),
       );
     }
     this.cards.ev.replaceChildren(this.metrics([
-      ["Connection", power.ev_connected === true ? "Connected" : power.ev_connected === false ? "Disconnected" : "Unknown"],
-      ["State of charge", this.quantity(power.ev_soc_percent, "%")],
-      ["Charger power", this.flow(power.ev_w, "Charging", "Discharging")],
+      [this.t("connection", "Connection"), power.ev_connected === true ? this.t("connected", "Connected") : power.ev_connected === false ? this.t("disconnected", "Disconnected") : this.t("unknown", "Unknown")],
+      [this.t("state_of_charge", "State of charge"), this.quantity(power.ev_soc_percent, "%")],
+      [this.t("charger_power", "Charger power"), this.flow(power.ev_w, this.t("charging", "Charging"), this.t("discharging", "Discharging"))],
     ]));
-    const issues = Object.entries(status?.attributes.roles ?? {})
+    const issues = Object.entries(this.snapshot?.data_status?.roles ?? status?.attributes.roles ?? {})
       .filter(([, reading]) => !["Available", "Not configured"].includes(reading.status));
     const list = element("ul");
     for (const [name, reading] of issues) {
       const item = element("li");
-      item.append(element("strong", `${reading.display_name ?? name} · ${reading.status}`));
+      item.append(element("strong", `${reading.display_name ?? name}: ${reading.status}`));
       if (reading.entity_id) {
         const source = reading.entity_name && reading.entity_name !== reading.entity_id
           ? `${reading.entity_name} (${reading.entity_id})` : reading.entity_id;
         item.append(element("p", source, "detail"));
       }
       if (reading.reading != null) {
-        item.append(element("p", `Last value: ${reading.reading}${reading.unit ? ` ${reading.unit}` : ""}`, "detail"));
+        item.append(element("p", this.t("last_value", "Last value: {value}{unit}", {value: reading.reading, unit: reading.unit ? ` ${reading.unit}` : ""}), "detail"));
       }
       if (reading.last_reported) {
-        item.append(element("p", `Last reported: ${this.clock.format(new Date(reading.last_reported))}`, "detail"));
+        item.append(element("p", this.t("last_reported", "Last reported: {time}", {time: this.clock.format(new Date(reading.last_reported))}), "detail"));
       }
       if (reading.status === "Stale reading" && reading.max_age_minutes != null) {
         item.append(element("p",
-          `LAHEMS2 stops using this reading after ${reading.max_age_minutes} minutes without a new report.`,
+          this.t("reading_expiry", "LAHEMS2 stops using this reading after {minutes} minutes without a new report.", {minutes: reading.max_age_minutes}),
           "detail",
         ));
       }
       if (reading.status === "Missing source") {
-        item.append(element("p", "Select a source for this input in Configure LAHEMS2.", "detail"));
+        item.append(element("p", this.t("select_a_source_for_this_input", "Select a source for this input in Configure LAHEMS2."), "detail"));
       }
       if (reading.entity_renamed && reading.previous_entity_id) {
-        item.append(element("p", `Previous entity ID: ${reading.previous_entity_id}`, "detail"));
+        item.append(element("p", this.t("previous_entity_id", "Previous entity ID: {id}", {id: reading.previous_entity_id}), "detail"));
       }
       if (reading.area_changed) {
-        item.append(element("p", `Area changed from ${reading.previous_area} to ${reading.current_area}.`, "detail"));
+        item.append(element("p", this.t("area_changed_from_to", "Area changed from {previous} to {current}.", {previous: reading.previous_area, current: reading.current_area}), "detail"));
       }
       list.append(item);
     }
-    this.attention.replaceChildren(element("h2", "Data status"), element("p", usableState(status, "Waiting for LAHEMS2")));
+    this.attention.replaceChildren(element("h2", this.t("data_status", "Data status")), element("p", this.dataStatusLabel(status)));
     if (issues.length) this.attention.append(list);
   }
 
   renderSchedule() {
     const balance = this.sources.energy_balance;
     if (!this.clock) return;
-    const state = usableState(balance, "Schedule source unavailable");
-    const windows = balance?.attributes.external_ev_schedule;
+    const state = usableState(balance, this.t("schedule_source_unavailable", "Schedule source unavailable"));
+    const windows = this.snapshot?.energy_balance?.external_ev_schedule ?? balance?.attributes.external_ev_schedule;
     const now = Date.now();
     const key = JSON.stringify([this.formatKey, this.hours, Math.floor(now / 60_000), state, windows]);
     if (key === this.scheduleKey) return;
@@ -372,16 +479,16 @@ class Lahems2Overview extends HTMLElement {
       discharge += Math.max(0, -kwh);
     }
     if (!rows.length) {
-      this.schedule.append(element("p", "No schedule intervals in this time range."));
+      this.schedule.append(element("p", this.t("no_schedule_intervals_in_this_time", "No schedule intervals in this time range.")));
       return;
     }
     this.schedule.append(this.metrics([
-      ["Scheduled charging", this.quantity(charge, "kWh")],
-      ["Scheduled discharging", this.quantity(discharge, "kWh")],
-      ["Plan coverage", `${this.quantity(covered / 3_600_000, "h")} of ${this.hours} h`],
+      [this.t("scheduled_charging", "Scheduled charging"), this.quantity(charge, "kWh")],
+      [this.t("scheduled_discharging", "Scheduled discharging"), this.quantity(discharge, "kWh")],
+      [this.t("plan_coverage", "Plan coverage"), this.t("hours_covered", "{covered} of {hours} h", {covered: this.quantity(covered / 3_600_000, "h"), hours: this.hours})],
     ]));
     if (covered < until - now) {
-      this.schedule.append(element("p", "Blank intervals have no published power target.", "detail"));
+      this.schedule.append(element("p", this.t("blank_intervals_have_no_published_power", "Blank intervals have no published power target."), "detail"));
     }
     this.renderScheduleChart(rows, now, until, hadFocus);
   }
@@ -395,7 +502,7 @@ class Lahems2Overview extends HTMLElement {
     const plot = element("div", undefined, "chart-plot");
     plot.tabIndex = 0;
     plot.setAttribute("role", "group");
-    plot.setAttribute("aria-label", "Scheduled EV power. Use the arrow keys to inspect quarter-hour targets.");
+    plot.setAttribute("aria-label", this.t("schedule_description", "Scheduled EV power. Use the arrow keys to inspect quarter-hour targets."));
     plot.append(element("span", undefined, "chart-zero"));
     const duration = end - start;
     const position = (time) => (time - start) / duration * 100;
@@ -417,8 +524,8 @@ class Lahems2Overview extends HTMLElement {
       ticks.append(element("span", this.axisClock.format(start + i * duration / 4)));
     }
     const legend = element("div", undefined, "chart-legend detail");
-    legend.append(element("span", "Charging", "legend-charge"), element("span", "Discharging", "legend-discharge"));
-    const reading = element("p", undefined, "chart-reading");
+    legend.append(element("span", this.t("charging", "Charging"), "legend-charge"), element("span", this.t("discharging", "Discharging"), "legend-discharge"));
+    const reading = element("p", undefined, "chart-reading lines");
     reading.setAttribute("role", "status");
     const quarter = 15 * 60_000;
     const inspect = (time) => {
@@ -427,8 +534,8 @@ class Lahems2Overview extends HTMLElement {
       const from = row?.start ?? Math.floor(this.inspectedScheduleTime / quarter) * quarter;
       const to = row?.end ?? from + quarter;
       marker.style.left = `${position(Math.max(start, from))}%`;
-      const power = row ? this.flow(row.power, "Charge", "Discharge") : "No published target";
-      const detail = `${this.clock.format(from)} – ${this.axisClock.format(to)} · ${power}`;
+      const power = row ? this.flow(row.power, this.t("charge", "Charge"), this.t("discharge", "Discharge")) : this.t("no_published_target", "No published target");
+      const detail = `${this.clock.format(from)} – ${this.axisClock.format(to)}\n${power}`;
       if (reading.textContent !== detail) reading.textContent = detail;
     };
     const inspectPointer = (event) => {
@@ -457,13 +564,13 @@ class Lahems2Overview extends HTMLElement {
   }
 
   renderShadowPlan() {
-    const attributes = this.sources.energy_balance?.attributes;
+    const attributes = {...this.sources.energy_balance?.attributes, ...this.snapshot?.energy_balance};
     const plan = attributes?.shadow_plan;
     this.shadowPlan.hidden = !plan && this.dashboardSection !== "shadow";
     if (!plan) {
       this.shadowPlanKey = undefined;
       if (this.dashboardSection === "shadow") this.shadowPlan.replaceChildren(
-        element("p", "LAHEMS2 shadow plan unavailable.", "detail"),
+        element("p", this.t("lahems2_shadow_plan_unavailable", "LAHEMS2 shadow plan unavailable."), "detail"),
       );
       return;
     }
@@ -474,7 +581,7 @@ class Lahems2Overview extends HTMLElement {
     if (key === this.shadowPlanKey) return;
     this.shadowPlanKey = key;
     this.shadowPlan.replaceChildren(
-      element("h2", "Energy strategy"),
+      element("h2", this.t("energy_strategy", "Energy strategy")),
     );
     if (demandNote) this.shadowPlan.append(element("p", demandNote, "detail"));
     if (thermalNote) this.shadowPlan.append(element("p", thermalNote, "detail"));
@@ -486,16 +593,20 @@ class Lahems2Overview extends HTMLElement {
     if (plan.alternatives) {
       const choices = element("div", undefined, "strategy-list");
       const focused = this.shadowRoot.activeElement?.dataset.strategy;
-      for (const [id, title, description] of STRATEGIES) {
+      for (const [id, title, description] of [
+        ["baseline", this.t("no_intervention", "No intervention"), this.t("baseline_description", "Keep the forecast load and accepted EV plan")],
+        ["zero_grid", this.t("zero_grid_exchange", "Zero grid exchange"), this.t("minimize_import_plus_export", "Minimize import plus export")],
+        ["trading", this.t("price_trading", "Price trading"), this.t("minimize_forecast_net_cost", "Minimize forecast net cost")],
+      ]) {
         const preview = id === "trading" ? plan : plan.alternatives[id];
         const button = element("button", undefined, "strategy");
         button.type = "button";
         button.dataset.strategy = id;
         button.setAttribute("aria-pressed", String(id === strategy));
-        const exchange = preview.totals ? this.quantity(preview.totals.import_kwh + preview.totals.export_kwh, "kWh exchanged") : preview.status;
+        const exchange = preview.totals ? this.quantity(preview.totals.import_kwh + preview.totals.export_kwh, this.t("kwh_exchanged", "kWh exchanged")) : preview.status;
         button.append(
           element("strong", title),
-          element("span", this.quantity(preview.proposed_cost, plan.currency), "strategy-cost"),
+          element("span", this.money(preview.proposed_cost, plan.currency), "strategy-cost"),
           element("small", description),
           element("small", exchange),
         );
@@ -513,29 +624,29 @@ class Lahems2Overview extends HTMLElement {
     const totals = current.totals;
     this.shadowPlan.append(this.metrics([
       ...(totals ? [
-        ["Grid import cost", this.quantity(totals.import_cost, plan.currency)],
-        ["Grid export revenue", this.quantity(totals.export_income, plan.currency)],
-        ["Difference vs no intervention", this.quantity(-savings, plan.currency)],
+        [this.t("grid_import_cost", "Grid import cost"), this.money(totals.import_cost, plan.currency)],
+        [this.t("grid_export_revenue", "Grid export revenue"), this.money(totals.export_income, plan.currency)],
+        [this.t("difference_vs_no_intervention", "Difference vs no intervention"), this.money(-savings, plan.currency)],
         ...(current.intervals.some(row => row.ev_power_w) ? [
-          ["EV charging cost", this.quantity(totals.ev_charge_cost, plan.currency)],
-          ["EV discharge value", this.quantity(totals.ev_discharge_value, plan.currency)],
+          [this.t("ev_charging_cost", "EV charging cost"), this.money(totals.ev_charge_cost, plan.currency)],
+          [this.t("ev_discharge_value", "EV discharge value"), this.money(totals.ev_discharge_value, plan.currency)],
         ] : []),
       ] : []),
-      ...(current.pellet_cost ? [["Proposed pellet cost", this.quantity(current.pellet_cost, plan.currency)]] : []),
+      ...(current.pellet_cost ? [[this.t("proposed_pellet_cost", "Proposed pellet cost"), this.money(current.pellet_cost, plan.currency)]] : []),
     ]));
     if (totals && current.intervals.some(row => row.ev_power_w)) this.shadowPlan.append(element(
-      "p", "The accepted EV plan is fixed. EV amounts show its effect on the grid bill and are included in total cost.", "detail",
+      "p", this.t("fixed_ev_description", "The accepted EV plan is fixed. EV amounts show its effect on the grid bill and are included in total cost."), "detail",
     ));
     const intervals = current.intervals;
     if (plan.heating_costs) this.renderHeatingCosts(plan.heating_costs, plan.currency);
     if (!intervals?.length) return;
     this.shadowPlan.append(element(
       "p",
-      `${this.quantity(intervals.length / 4, "h")} of forecast coverage · ${this.quantity(plan.round_trip_efficiency_percent, "%")} round-trip efficiency`,
-      "detail",
+      this.t("of_forecast_coverage_round_trip_efficiency", "Forecast coverage: {duration}\nRound-trip efficiency: {efficiency}", {duration: this.quantity(intervals.length / 4, "h"), efficiency: this.quantity(plan.round_trip_efficiency_percent, "%")}),
+      "detail lines",
     ));
     const select = element("select");
-    select.setAttribute("aria-label", "Inspect a planning interval");
+    select.setAttribute("aria-label", this.t("inspect_a_planning_interval", "Inspect a planning interval"));
     const details = element("div");
     for (const interval of intervals) {
       const option = element("option", this.clock.format(Date.parse(interval.start)));
@@ -552,27 +663,27 @@ class Lahems2Overview extends HTMLElement {
       this.inspectedPlanStart = interval.start;
       timeline(select.selectedIndex);
       details.replaceChildren(this.metrics([
-        ["Household demand", this.quantity(interval.household_demand_w == null ? null : interval.household_demand_w / 1000, "kW")],
-        ["Solar production", this.quantity(interval.pv_power_w == null ? null : interval.pv_power_w / 1000, "kW")],
-        ["Grid exchange", this.flow(interval.proposed_grid_w, "Importing", "Exporting")],
-        ["Fixed EV power", this.flow(interval.ev_power_w, "Charging", "Discharging")],
+        [this.t("household_demand", "Household demand"), this.quantity(interval.household_demand_w == null ? null : interval.household_demand_w / 1000, "kW")],
+        [this.t("solar_production", "Solar production"), this.quantity(interval.pv_power_w == null ? null : interval.pv_power_w / 1000, "kW")],
+        [this.t("grid_exchange", "Grid exchange"), this.flow(interval.proposed_grid_w, this.t("importing", "Importing"), this.t("exporting", "Exporting"))],
+        [this.t("fixed_ev_power", "Fixed EV power"), this.flow(interval.ev_power_w, this.t("charging", "Charging"), this.t("discharging", "Discharging"))],
         ...(interval.heat_pump_baseline_w == null ? [] : [
-          ["Baseline heat pump", this.quantity(interval.heat_pump_baseline_w / 1000, "kW")],
-          ["Proposed heat pump", this.quantity(interval.heat_pump_proposed_w / 1000, "kW")],
+          [this.t("baseline_heat_pump", "Baseline heat pump"), this.quantity(interval.heat_pump_baseline_w / 1000, "kW")],
+          [this.t("proposed_heat_pump", "Proposed heat pump"), this.quantity(interval.heat_pump_proposed_w / 1000, "kW")],
         ]),
-        ...[["Baseline", "baseline"], ["Proposed", "proposed"]].flatMap(([label, kind]) => {
+        ...[[this.t("baseline", "Baseline"), "baseline"], [this.t("proposed", "Proposed"), "proposed"]].flatMap(([label, kind]) => {
           const temperature = interval[kind + "_indoor_end_c"];
           if (temperature == null) return [];
-          const comfort = interval[kind + "_within_comfort"] ? "Within comfort band" : "Outside comfort band";
-          return [[label + " room temperature at end", this.quantity(temperature, "°C") + " · " + comfort]];
+          const comfort = interval[kind + "_within_comfort"] ? this.t("within_comfort_band", "Within comfort band") : this.t("outside_comfort_band", "Outside comfort band");
+          return [[this.t("room_temperature_at_end", "{label} room temperature at end", {label}), this.quantity(temperature, "°C") + "\n" + comfort]];
         }),
         ...(interval.pellet_remaining_kg == null ? [] : [
-          ["Pellets used", this.quantity(interval.pellet_used_kg, "kg")],
-          ["Projected pellet stock", this.quantity(interval.pellet_remaining_kg, "kg")],
+          [this.t("pellets_used", "Pellets used"), this.quantity(interval.pellet_used_kg, "kg")],
+          [this.t("projected_pellet_stock", "Projected pellet stock"), this.quantity(interval.pellet_remaining_kg, "kg")],
         ]),
         ...interval.battery_power_w.map((power, index) => [
-          `Home battery ${index + 1}`,
-          `${this.flow(power, "Charge", "Discharge")} · ${this.quantity(interval.battery_end_soc_percent[index], "%")} at end`,
+          this.t("home_battery_number", "Home battery {number}", {number: index + 1}),
+          this.t("battery_at_end", "{flow}\n{charge} at end", {flow: this.flow(power, this.t("charge", "Charge"), this.t("discharge", "Discharge")), charge: this.quantity(interval.battery_end_soc_percent[index], "%")}),
         ]),
       ]));
     };
@@ -584,26 +695,26 @@ class Lahems2Overview extends HTMLElement {
 
   renderHeatingCosts(costs, currency) {
     this.shadowPlan.append(
-      element("h3", "Heating cost estimates"),
+      element("h3", this.t("heating_cost_estimates", "Heating cost estimates")),
       this.metrics([
-        ["Heat pump electricity", this.quantity(costs.heat_pump_cost, currency)],
-        ["Pellet fuel", this.quantity(costs.pellet_fuel_cost, currency)],
-        ["Manual wood stove fuel", this.quantity(costs.wood_fuel_cost, currency)],
+        [this.t("heat_pump_electricity", "Heat pump electricity"), this.money(costs.heat_pump_cost, currency)],
+        [this.t("pellet_fuel", "Pellet fuel"), this.money(costs.pellet_fuel_cost, currency)],
+        [this.t("manual_wood_stove_fuel", "Manual wood stove fuel"), this.money(costs.wood_fuel_cost, currency)],
       ]),
       element("p", costs.useful_kwh == null
-        ? "Configure the heat pump COP and fuel data to compare the same useful heat."
-        : `Fuel estimates for ${this.quantity(costs.useful_kwh, "kWh")} of equivalent useful heat. Wood burning is manual; room coverage is not modelled.`, "detail"),
+        ? this.t("heating_setup", "Configure the heat pump COP and fuel data to compare the same useful heat.")
+        : this.t("fuel_estimates", "Fuel estimates for {heat} of equivalent useful heat. Wood burning is manual; room coverage is not modelled.", {heat: this.quantity(costs.useful_kwh, "kWh")}), "detail"),
     );
   }
 
   renderFlowTimeline(rows, choose) {
     const lanes = [
-      ["House", "#6b7b99", "#6b7b99", row => row.household_demand_w],
-      ["Solar PV", "#d7a72b", "#d7a72b", row => row.pv_power_w],
-      ["Grid", "#466bc7", "#2b9689", row => row.proposed_grid_w],
-      ["EV", "#8268c8", "#dc8450", row => row.ev_power_w],
+      [this.t("house", "House"), "var(--energy-house-color)", "var(--energy-house-color)", row => row.household_demand_w],
+      [this.t("solar_pv", "Solar PV"), "var(--energy-solar-color)", "var(--energy-solar-color)", row => row.pv_power_w],
+      [this.t("grid", "Grid"), "var(--energy-grid-import-color)", "var(--energy-grid-export-color)", row => row.proposed_grid_w],
+      [this.t("ev", "EV"), "var(--energy-ev-color)", "var(--energy-ev-color)", row => row.ev_power_w],
       ...rows[0].battery_power_w.map((_, index) => [
-        `Battery ${index + 1}`, "#8268c8", "#dc8450", row => row.battery_power_w[index],
+        this.t("battery_number", "Battery {number}", {number: index + 1}), "var(--energy-battery-in-color)", "var(--energy-battery-out-color)", row => row.battery_power_w[index],
       ]),
     ];
     const timeline = element("div", undefined, "flow-timeline");
@@ -643,8 +754,8 @@ class Lahems2Overview extends HTMLElement {
     axis.append(ticks);
     timeline.append(axis);
     this.shadowPlan.append(
-      element("h3", "Forecast energy flows"),
-      element("p", `Shared scale ±${this.quantity(maximum / 1000, "kW")}. Above zero: demand, generation, import or charging. Below zero: export or discharging.`, "detail"),
+      element("h3", this.t("forecast_energy_flows", "Forecast energy flows")),
+      element("p", this.t("shared_scale_above_zero_demand_generation", "Shared scale ±{scale}. Above zero: demand, generation, import or charging. Below zero: export or discharging.", {scale: this.quantity(maximum / 1000, "kW")}), "detail"),
       timeline,
     );
     return index => markers.forEach(marker => { marker.style.left = `${(index + 0.5) / rows.length * 100}%`; });
@@ -652,15 +763,15 @@ class Lahems2Overview extends HTMLElement {
 
   renderRoomForecast(thermal, intervals) {
     const rows = intervals.slice(0, thermal.quarters);
-    const range = this.quantity(thermal.comfort_min_c, "°C") + " to " + this.quantity(thermal.comfort_max_c, "°C");
+    const range = this.t("temperature_range", "{min} to {max}", {min: this.quantity(thermal.comfort_min_c, "°C"), max: this.quantity(thermal.comfort_max_c, "°C")});
     this.shadowPlan.append(
-      element("h3", "Room temperature forecast"),
+      element("h3", this.t("room_temperature_forecast", "Room temperature forecast")),
       element("p", thermal.reason, "detail"),
       this.metrics([
-        ["Comfort band", range],
-        ["Outdoor input", thermal.outdoor_source],
-        ["Mean 2-hour validation error", this.quantity(thermal.validation_mae_c, "°C")],
-        ["Calibration", this.quantity(thermal.sample_count, "quarters")],
+        [this.t("comfort_band", "Comfort band"), range],
+        [this.t("outdoor_input", "Outdoor input"), thermal.outdoor_source],
+        [this.t("mean_2_hour_validation_error", "Mean 2-hour validation error"), this.quantity(thermal.validation_mae_c, "°C")],
+        [this.t("calibration", "Calibration"), this.quantity(thermal.sample_count, this.t("quarters", "quarters"))],
       ]),
     );
     if (rows.length < 2) return;
@@ -668,7 +779,7 @@ class Lahems2Overview extends HTMLElement {
     canvas.width = 680;
     canvas.height = 155;
     canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", "Room temperature by quarter. Inspect each interval for exact values.");
+    canvas.setAttribute("aria-label", this.t("temperature_chart_description", "Room temperature by quarter. Inspect each interval for exact values."));
     this.shadowPlan.append(canvas);
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -690,8 +801,8 @@ class Lahems2Overview extends HTMLElement {
       ctx.fillText(this.number.format(value) + "°", 1, y(value) + 5);
     }
     for (const [field, label, color, dash, legendX] of [
-      ["baseline_indoor_end_c", "Baseline", axis, [6, 4], 46],
-      ["proposed_indoor_end_c", "Proposed", accent, [], 170],
+      ["baseline_indoor_end_c", this.t("baseline", "Baseline"), axis, [6, 4], 46],
+      ["proposed_indoor_end_c", this.t("proposed", "Proposed"), accent, [], 170],
     ]) {
       if (rows[0][field] == null) continue;
       ctx.strokeStyle = color;
@@ -710,4 +821,4 @@ class Lahems2Overview extends HTMLElement {
   }
 }
 
-customElements.define("lahems2-overview-panel", Lahems2Overview);
+if (!customElements.get("lahems2-overview-panel")) customElements.define("lahems2-overview-panel", Lahems2Overview);

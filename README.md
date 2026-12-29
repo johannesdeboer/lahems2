@@ -20,7 +20,7 @@ Sending commands to batteries is a separate, opt-in **Live Mode**.
 
 | | |
 | --- | --- |
-| Stable release | [v0.4.0](https://github.com/johannesdeboer/lahems2/releases/tag/v0.4.0) from `main` |
+| Stable release | [v0.5.0](https://github.com/johannesdeboer/lahems2/releases/tag/v0.5.0) from `main` |
 | Pre-release | `X.Y.Z-beta.N` from `next` (where all new work goes) |
 | Home Assistant | 2026.11.1 or newer |
 | Tests | 159 tests pass, 95.52% integration line coverage; hassfest and HACS checks run in CI |

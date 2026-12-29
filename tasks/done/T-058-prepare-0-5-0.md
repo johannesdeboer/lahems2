@@ -4,7 +4,7 @@ title: "Prepare the stable 0.5.0 release"
 executor: local-llearner
 size: S
 phase: 2
-status: review
+status: done
 shape: ship
 depends_on: [T-057]
 files: [custom_components/lahems2/manifest.json, CHANGELOG.md, README.md]

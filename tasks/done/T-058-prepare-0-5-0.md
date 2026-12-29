@@ -4,7 +4,7 @@ title: "Prepare the stable 0.5.0 release"
 executor: local-llearner
 size: S
 phase: 2
-status: ready
+status: done
 shape: ship
 depends_on: [T-057]
 files: [custom_components/lahems2/manifest.json, CHANGELOG.md, README.md]
@@ -41,3 +41,4 @@ every beta since beta.2. Don't tag or release; T-059 does that.
 ## Log
 
 - 2026-12-27: Drafted on the owner's request (claude).
+- 2026-12-29: Verified beta.2 matched origin/next under custom_components, prepared the 0.5.0 manifest, changelog and README, and passed release validation and all 204 tests.

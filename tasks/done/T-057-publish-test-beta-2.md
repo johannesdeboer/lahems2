@@ -4,7 +4,7 @@ title: "Publish 0.5.0-beta.2, merge next into main and test it"
 executor: johannes
 size: M
 phase: 2
-status: ready
+status: done
 shape: scout
 depends_on: [T-055]
 files: []

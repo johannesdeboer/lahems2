@@ -26,7 +26,7 @@ TASKS = ROOT / "tasks"
 CONTEXT = ROOT / "docs" / "CONTEXT.md"
 AGENTS = ROOT / "AGENTS.md"
 
-EXECUTORS = ("claude", "codex", "chatgpt", "local", "local-llearner", "local-gamepc", "johannes")
+EXECUTORS = ("claude", "codex", "chatgpt", "local", "local-llearner", "local-gamepc", "johannes", "auto")
 STATUSES = ("backlog", "ready", "in-progress", "waiting-for-limit", "review", "escalate", "done")
 SIZES = ("S", "M", "L")
 SHAPES = ("ship", "scout")

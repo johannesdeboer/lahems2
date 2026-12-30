@@ -1,7 +1,7 @@
 ---
 id: T-0xx
 title: Short imperative title
-executor: local          # claude | codex | chatgpt | local | local-llearner | local-gamepc | johannes
+executor: auto           # auto (the coordinator picks) | claude | codex | chatgpt | local | local-llearner | local-gamepc | johannes
 size: S                  # S (<1 h model time) | M (one session) | L (split it)
 phase: 1
 status: backlog          # backlog | ready | in-progress | waiting-for-limit | review | escalate | done

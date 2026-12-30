@@ -4,7 +4,7 @@ title: "Time the five-minute setup on a fresh Home Assistant"
 executor: johannes
 size: S
 phase: 2
-status: backlog
+status: done
 shape: scout
 depends_on: [T-038]
 files: []

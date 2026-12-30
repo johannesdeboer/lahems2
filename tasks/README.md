@@ -32,7 +32,8 @@ backlog → ready → in-progress → review → done (file moves to tasks/done/
 | `local-llearner` / `local-gamepc` | pinned to one machine | when a task needs that machine |
 | `johannes` | the owner | decisions, hardware tests, merges, releases |
 
-`executor` is a starting point. `pcoord divide lahems2` on the coordinator proposes the cheapest agent
+`executor: auto` lets the coordinator pick: a local model for a small task, else the project's agent.
+A named `executor` is a starting point. `pcoord divide lahems2` on the coordinator proposes the cheapest agent
 that can do each open task, and applies it with `--apply`. To keep work local, list few files: a task that
 touches one panel fits a local model, one that touches two panels doesn't. Live Mode code and settings
 migrations get `only: claude`.
